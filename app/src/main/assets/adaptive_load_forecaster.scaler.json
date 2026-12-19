@@ -1,0 +1,47 @@
+{
+  "input_scaler": {
+    "method": "z_score_welford",
+    "features": [
+      "chronotype_sin",
+      "chronotype_cos",
+      "historical_frequency",
+      "typical_intensity",
+      "rest_day_proximity",
+      "chronic_load"
+    ],
+    "mean": [
+      0.0,
+      4.257474817137563e-09,
+      2.072967290878296,
+      0.20010033249855042,
+      -0.6102997660636902,
+      150.64955139160156
+    ],
+    "std": [
+      0.7071067690849304,
+      0.7071067690849304,
+      0.3611736297607422,
+      0.3083226978778839,
+      0.6820304989814758,
+      29.645824432373047
+    ]
+  },
+  "target_scaler": {
+    "method": "z_score",
+    "features": [
+      "forecast_trimp_1",
+      "forecast_trimp_2",
+      "forecast_trimp_3"
+    ],
+    "mean": [
+      497.10406494140625,
+      499.28680419921875,
+      500.7498779296875
+    ],
+    "std": [
+      164.7113037109375,
+      165.16326904296875,
+      165.53927612304688
+    ]
+  }
+}

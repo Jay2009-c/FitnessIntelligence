@@ -1,0 +1,13 @@
+{
+  "method": "rolling_28d_per_user_z_score_precomputed",
+  "features": [
+    "acwr",
+    "monotony",
+    "strain",
+    "ctl_slope",
+    "efficiency_decay",
+    "autonomic_instability",
+    "load_jump"
+  ],
+  "lookback_days": 28
+}
