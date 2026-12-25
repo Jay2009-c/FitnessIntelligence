@@ -65,18 +65,9 @@ fun LongitudinalTrendsSection(
                     .weight(1f)
                     .fillMaxHeight(),
                 label = "ACWR RATIO",
-                value = String.format(Locale.US, "%.2f", trends.loadMetrics.acwr),
-                subValue = when {
-                    trends.loadMetrics.acwr > 1.5f -> "High Risk Zone"
-                    trends.loadMetrics.acwr > 1.3f -> "Overreaching Risk"
-                    trends.loadMetrics.acwr >= 0.8f -> "Optimal Sweet Spot"
-                    else -> "Under-training Zone"
-                },
-                color = when {
-                    trends.loadMetrics.acwr > 1.5f -> MaterialTheme.colorScheme.error
-                    trends.loadMetrics.acwr > 1.3f -> ZenSoftWarn
-                    else -> ZenSoftSuccess
-                },
+                value = if (trends.loadMetrics.chronicLoad > 0f) String.format(Locale.US, "%.2f", trends.loadMetrics.acwr) else "—",
+                subValue = if (trends.loadMetrics.chronicLoad > 0f) "Acute to chronic load ratio" else "Insufficient load history",
+                color = MaterialTheme.colorScheme.primary,
                 sparkData = emptyList(),
                 isDark = isDark,
                 onClick = { onMetricClick?.invoke(MetricType.ACWR_RATIO) }

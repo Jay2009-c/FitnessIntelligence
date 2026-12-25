@@ -17,4 +17,5 @@ data class PhysiologicalObservation<T>(
     val isEstimatedBySource: Boolean = false,
     val sourceQuality: SourceQuality = SourceQuality.UNKNOWN,
     val importVersion: Int = 1,
+    val modalityKey: String = "unspecified",
 )

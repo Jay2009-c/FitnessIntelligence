@@ -14,7 +14,9 @@ object HeartRateFeatureCalculator {
         ordered.zipWithNext().forEach { (a, b) ->
             val rawGap = b.timestampMillis - a.timestampMillis
             if (rawGap > 0L) {
-                val duration = minOf(rawGap, maxGapMillis, (endMillis - a.timestampMillis).coerceAtLeast(0L))
+                val clippedStart = maxOf(a.timestampMillis, startMillis)
+                val clippedEnd = minOf(b.timestampMillis, endMillis)
+                val duration = minOf(clippedEnd - clippedStart, maxGapMillis)
                 if (duration > 0) { weighted += ((a.bpm + b.bpm) / 2.0) * duration; covered += duration }
             }
         }

@@ -4,7 +4,6 @@ import androidx.room.TypeConverter
 import com.jay.fitnessanalyzer.domain.model.*
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-
 class Converters {
     private val gson = Gson()
 
@@ -39,6 +38,15 @@ class Converters {
     fun toStepSamples(value: String?): List<StepSample>? {
         val listType = object : TypeToken<List<StepSample>>() {}.type
         return gson.fromJson(value, listType)
+    }
+
+    @TypeConverter
+    fun fromHrvObservations(value: List<HrvObservation>?): String = gson.toJson(value ?: emptyList<HrvObservation>())
+
+    @TypeConverter
+    fun toHrvObservations(value: String?): List<HrvObservation> {
+        val listType = object : TypeToken<List<HrvObservation>>() {}.type
+        return gson.fromJson<List<HrvObservation>>(value ?: "[]", listType) ?: emptyList()
     }
 
     @TypeConverter

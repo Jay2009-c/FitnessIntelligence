@@ -436,6 +436,10 @@ class WorkoutRepositoryImpl(
                             // Await HRV
                             val hrvRes = hrvTask.await()
                             val avgHrv = hrvRes.records.map { it.heartRateVariabilityMillis }.average().takeIf { !it.isNaN() }?.toFloat()
+                            val hrvObservationTime = hrvRes.records.map { it.time.toEpochMilli() }.takeIf { it.isNotEmpty() }?.average()?.toLong()
+                            val hrvObservations = hrvRes.records.map {
+                                HrvObservation(it.time.toEpochMilli(), it.heartRateVariabilityMillis.toFloat(), it.metadata.id)
+                            }
 
                             // Await Sleep
                             val sleepRes = sleepTask.await()
@@ -531,10 +535,14 @@ class WorkoutRepositoryImpl(
                                 averagePowerWatts = avgPower?.toFloat(),
                                 maxPowerWatts = null,
                                 hrvRmssd = avgHrv,
+                                hrvObservations = hrvObservations,
+                                hrvObservationTimeMillis = hrvObservationTime,
                                 sleepHours = sleepHrs,
+                                sleepStartTimeMillis = primarySleep?.startTime?.toEpochMilli(),
+                                sleepEndTimeMillis = primarySleep?.endTime?.toEpochMilli(),
                                 deepSleepPct = deepSleepPct,
                                 remSleepPct = remSleepPct,
-                                isHrvEstimated = avgHrv != null,
+                                isHrvEstimated = false,
                                 isRestingHrEstimated = isRhrEstimated,
                                 ambientTempCelsius = null,
                                 heatIndex = null,
@@ -690,10 +698,20 @@ class WorkoutRepositoryImpl(
                                     averagePowerWatts = null,
                                     maxPowerWatts = null,
                                     hrvRmssd = dayHrv,
+                                    hrvObservations = allHrvRecords.filter {
+                                        !it.time.isBefore(primarySleep.startTime.minus(2, ChronoUnit.HOURS)) &&
+                                        !it.time.isAfter(primarySleep.endTime.plus(2, ChronoUnit.HOURS))
+                                    }.map { HrvObservation(it.time.toEpochMilli(), it.heartRateVariabilityMillis.toFloat(), it.metadata.id) },
+                                    hrvObservationTimeMillis = allHrvRecords.filter {
+                                        !it.time.isBefore(primarySleep.startTime.minus(2, ChronoUnit.HOURS)) &&
+                                        !it.time.isAfter(primarySleep.endTime.plus(2, ChronoUnit.HOURS))
+                                    }.map { it.time.toEpochMilli() }.takeIf { it.isNotEmpty() }?.average()?.toLong(),
                                     sleepHours = sleepHrs,
+                                    sleepStartTimeMillis = primarySleep.startTime.toEpochMilli(),
+                                    sleepEndTimeMillis = primarySleep.endTime.toEpochMilli(),
                                     deepSleepPct = deepSleepPct,
                                     remSleepPct = remSleepPct,
-                                    isHrvEstimated = dayHrv != null,
+                                    isHrvEstimated = false,
                                     isRestingHrEstimated = isRhrEstimated,
                                     ambientTempCelsius = null,
                                     heatIndex = null,

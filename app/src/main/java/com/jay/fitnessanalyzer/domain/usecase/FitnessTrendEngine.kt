@@ -47,10 +47,7 @@ class FitnessTrendEngine {
             val sd = sqrt(recent.map { (it - mean) * (it - mean) }.average())
             val monotony = if (mean > 0.0 && sd > 0.0) (mean / sd).toFloat().coerceAtMost(5f) else 0f
             val fitness = FitnessMetrics(ctl, state.ctl28.toFloat(), state.atl7.toFloat(), state.tsb.toFloat(), calculateIndexedSlope(ctlHistory.toList()))
-            // Keep the historical ACWR plot stable during cold start, but treat this as a
-            // damped visualization only; it is not a safety or injury-risk threshold.
-            val maturity = ((state.day - firstDay + 1L) / 21.0).coerceIn(0.0, 1.0)
-            val acwr = if (state.ctl28 > 0.0) (state.atl7 / state.ctl28 * maturity).toFloat() else 0f
+            val acwr = if (state.ctl28 > 0.0) (state.atl7 / state.ctl28).toFloat() else 0f
             val load = LoadMetrics(state.atl7.toFloat(), ctl, acwr,
                 monotony, (recent.sum() * monotony).toFloat())
             DailyFitnessSnapshot(state.day, TrainingDataUtils.localDayStartMillis(state.day), state.dailyLoad.toFloat(), fitness, load)

@@ -12,7 +12,7 @@ class CalculateAdvancedMetricsUseCase(
     @Suppress("UNUSED_PARAMETER") intelligenceEngine: TrainingIntelligenceEngine? = null,
     @Suppress("UNUSED_PARAMETER") fitnessEngine: FitnessTrendEngine = FitnessTrendEngine(),
 ) {
-    companion object { const val ALGORITHM_VERSION = 2 }
+    companion object { const val ALGORITHM_VERSION = 3 }
 
     @Suppress("UNUSED_PARAMETER")
     constructor(ensemble: EnsembleInferenceEngine, intelligenceEngine: TrainingIntelligenceEngine,

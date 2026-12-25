@@ -18,6 +18,7 @@ class PersonalBaselineEstimator {
         val cutoff = asOfTimestampMillis - TimeUnit.DAYS.toMillis(windowDays)
         val eligible = observations.filter { observation ->
                 observation.metric == runCatching { ObservationMetric.valueOf(metricKey) }.getOrNull() &&
+                observation.modalityKey == modalityKey &&
                 observation.startTimeMillis in cutoff..asOfTimestampMillis &&
                 !observation.isEstimatedBySource && observation.value.toDouble().isFinite()
         }.sortedBy { it.startTimeMillis }
@@ -25,7 +26,7 @@ class PersonalBaselineEstimator {
         val location = values.takeIf { it.isNotEmpty() }?.let(::median)
         val scale = location?.let { center ->
             median(values.map { abs(it - center) }.sorted()) * 1.4826
-        }
+        }?.takeIf { it > 0.0 }
         return PersonalBaselineSnapshot(metricKey, modalityKey, location, scale, values.size,
             eligible.firstOrNull()?.startTimeMillis, eligible.lastOrNull()?.startTimeMillis,
             asOfTimestampMillis, "robust_median_mad_v1")

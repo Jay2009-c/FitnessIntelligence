@@ -45,6 +45,12 @@ data class StepSample(
     val steps: Int
 )
 
+data class HrvObservation(
+    val timestampMillis: Long,
+    val rmssdMillis: Float,
+    val sourceRecordId: String? = null,
+)
+
 data class HrZoneDistribution(
     val zone1RecoverySec: Int = 0,
     val zone2AerobicSec: Int = 0,
@@ -149,7 +155,13 @@ data class WorkoutSession(
      * Autonomic & Recovery data (Contextual)
      */
     val hrvRmssd: Float? = null,
+    val hrvObservations: List<HrvObservation> = emptyList(),
+    /** Timestamp of the source HRV observation represented by [hrvRmssd]. */
+    val hrvObservationTimeMillis: Long? = null,
     val sleepHours: Float? = null,
+    /** Source interval represented by [sleepHours]. */
+    val sleepStartTimeMillis: Long? = null,
+    val sleepEndTimeMillis: Long? = null,
     val deepSleepPct: Float? = null,
     val remSleepPct: Float? = null,
     val isHrvEstimated: Boolean = false,

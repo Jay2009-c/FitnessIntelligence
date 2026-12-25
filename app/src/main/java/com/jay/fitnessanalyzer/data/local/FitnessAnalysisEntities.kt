@@ -9,6 +9,7 @@ data class RawObservationEntity(
     @PrimaryKey val observationId: String,
     val userKey: String,
     val metricKey: String,
+    val modalityKey: String,
     val valuePayload: String,
     val unit: String,
     val startTimeMillis: Long,

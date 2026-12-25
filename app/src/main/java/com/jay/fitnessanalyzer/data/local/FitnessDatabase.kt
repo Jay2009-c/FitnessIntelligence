@@ -19,7 +19,7 @@ import androidx.room.TypeConverters
         ModelMetadataEntity::class,
         ProcessingStateEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -38,7 +38,7 @@ abstract class FitnessDatabase : RoomDatabase() {
                     FitnessDatabase::class.java,
                     "local_fitness_cache_db"
                 )
-                .addMigrations(MIGRATION_5_6)
+                .addMigrations(MIGRATION_5_6, MIGRATION_6_7)
                 .build()
                 INSTANCE = instance
                 instance
@@ -93,6 +93,18 @@ abstract class FitnessDatabase : RoomDatabase() {
                     modelRegistryVersion TEXT NOT NULL, lastProcessedSourceTimestamp INTEGER,
                     lastSuccessfulProcessingTimestamp INTEGER, processingStatus TEXT NOT NULL)""")
                 db.execSQL("INSERT OR IGNORE INTO processing_state VALUES (1, '6.0', '', '1', 'none', NULL, NULL, 'PENDING_REPROCESS')")
+            }
+        }
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_workouts ADD COLUMN hrvObservationTimeMillis INTEGER")
+                db.execSQL("ALTER TABLE local_workouts ADD COLUMN hrvObservations TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE local_workouts ADD COLUMN sleepStartTimeMillis INTEGER")
+                db.execSQL("ALTER TABLE local_workouts ADD COLUMN sleepEndTimeMillis INTEGER")
+                // v6 ingestion marked every observed Health Connect HRV value as estimated.
+                db.execSQL("UPDATE local_workouts SET isHrvEstimated = 0 WHERE hrvRmssd IS NOT NULL")
+                db.execSQL("ALTER TABLE raw_observations ADD COLUMN modalityKey TEXT NOT NULL DEFAULT 'unspecified'")
             }
         }
     }
