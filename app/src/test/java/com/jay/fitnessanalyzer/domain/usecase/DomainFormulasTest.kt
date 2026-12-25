@@ -9,6 +9,7 @@ import com.jay.fitnessanalyzer.domain.model.PaceSample
 import com.jay.fitnessanalyzer.domain.model.PlannedWorkout
 import com.jay.fitnessanalyzer.domain.model.WorkoutSession
 import com.jay.fitnessanalyzer.domain.model.WorkoutType
+import com.jay.fitnessanalyzer.domain.physiology.load.BanisterTrimpCalculator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -57,7 +58,7 @@ class DomainFormulasTest {
     }
 
     @Test
-    fun easyRecoveryRun_doesNotLowerMaxHrOrInflateIntensity() {
+    fun unsupportedLegacyMetrics_areNotEmittedAsPhysiology() {
         val calc = CalculateAdvancedMetricsUseCase(fakePipeline, TrainingIntelligenceEngine())
         val baseTs = 1_700_000_000_000L
         val easyRun = WorkoutSession(
@@ -76,14 +77,14 @@ class DomainFormulasTest {
         )
 
         val result = calc.execute(listOf(easyRun)).single()
-        // HRR intensity should be (125 - 60) / (187 - 60) = 0.512, NOT inflated to (125 - 60) / (135 - 60) = 0.867
-        assertEquals(0.512f, result.intensityFactor ?: 0f, 0.03f)
-        assertTrue((result.trimpScore ?: 999f) < 50f)
+        assertNull(result.estimatedVo2Max)
+        assertNull(result.estimatedRecoveryHours)
+        assertNull(result.readinessScore)
+        assertNull(result.intensityFactor)
     }
 
     @Test
     fun sampleIntegratedTrimp_exceedsAverageHrTrimpOnIntervals() {
-        val calc = CalculateAdvancedMetricsUseCase(fakePipeline, TrainingIntelligenceEngine())
         val start = 1_700_000_000_000L
         // Alternating 2 min easy (115 bpm) and 2 min hard (180 bpm) -> avg ~147.5 bpm
         val samples = mutableListOf<HeartRateSample>()
@@ -91,33 +92,17 @@ class DomainFormulasTest {
             val bpm = if ((i / 2) % 2 == 0) 115 else 180
             samples += HeartRateSample(start + i * 30_000L, bpm)
         }
-        val intervalSession = WorkoutSession(
-            sessionId = "intervals",
-            startTimeMillis = start,
-            endTimeMillis = start + 1_080_000L,
-            durationSeconds = 1080,
-            workoutType = WorkoutType.RUNNING,
-            age = 30,
-            restingHeartRate = 60,
-            estimatedMaxHeartRate = 190,
-            averageHeartRate = 147.5f,
-            peakHeartRate = 180,
-            heartRateSamples = samples,
-            isMale = true
-        )
-        val flatSession = intervalSession.copy(sessionId = "steady", heartRateSamples = emptyList())
-
-        val intervalResult = calc.execute(listOf(intervalSession)).single()
-        val flatResult = calc.execute(listOf(flatSession)).single()
+        val intervalResult = BanisterTrimpCalculator.calculate(samples, 1080, 60.0, 190.0, true)
+        val flatResult = BanisterTrimpCalculator.calculate(emptyList(), 1080, 60.0, 190.0, true)
 
         assertTrue(
-            "Interval sample-integrated TRIMP (${intervalResult.banisterTrimp}) should exceed average-HR TRIMP (${flatResult.banisterTrimp})",
-            (intervalResult.banisterTrimp ?: 0f) > (flatResult.banisterTrimp ?: 0f)
+            "Interval sample-integrated TRIMP ($intervalResult) should exceed missing-series result ($flatResult)",
+            (intervalResult ?: 0.0) > (flatResult ?: 0.0)
         )
     }
 
     @Test
-    fun hrZones_respects30SecondSamplingWithoutDroppingDuration() {
+    fun hrZones_areNotEmittedWithoutAnApplicableZoneModel() {
         val calc = CalculateAdvancedMetricsUseCase(fakePipeline, TrainingIntelligenceEngine())
         val start = 1_700_000_000_000L
         // 30-second sampling for 10 minutes (21 samples) at steady 150 bpm
@@ -136,14 +121,11 @@ class DomainFormulasTest {
         )
 
         val result = calc.execute(listOf(session)).single()
-        val zones = result.hrZoneDistribution!!
-        val totalZoneSec = zones.zone1RecoverySec + zones.zone2AerobicSec +
-            zones.zone3TempoSec + zones.zone4ThresholdSec + zones.zone5AnaerobicSec
-        assertEquals(600, totalZoneSec)
+        assertNull(result.hrZoneDistribution)
     }
 
     @Test
-    fun aerobicDecoupling_negativeSplitFasterSecondHalfIsNotFlaggedAsPositiveDrift() {
+    fun aerobicDrift_isUnavailableUntilMatchedSegmentCalculatorIsEnabled() {
         val calc = CalculateAdvancedMetricsUseCase(fakePipeline, TrainingIntelligenceEngine())
         val start = 1_700_000_000_000L
         // First half: 6:00/km at 140 bpm (EF = 166.7/140 = 1.19)
@@ -169,12 +151,12 @@ class DomainFormulasTest {
         )
 
         val result = calc.execute(listOf(session)).single()
-        assertTrue((result.heartRateDriftPercent ?: 99f) < 0f)
-        assertEquals("Excellent", result.heartRateDriftSeverity)
+        assertNull(result.heartRateDriftPercent)
+        assertNull(result.heartRateDriftSeverity)
     }
 
     @Test
-    fun hrr60_ignoresMidWorkoutIntervalPeakAndUsesTerminalWindow() {
+    fun hrr60_isUnavailableWithoutAStandardizedRecoveryProtocol() {
         val calc = CalculateAdvancedMetricsUseCase(fakePipeline, TrainingIntelligenceEngine())
         val start = 1_700_000_000_000L
         // Mid-workout sprint peak at t=3 min (190 -> 130 drop=60), terminal cooldown peak at t=9 min (170 -> 145 drop=25)
@@ -199,7 +181,7 @@ class DomainFormulasTest {
         )
 
         val result = calc.execute(listOf(session)).single()
-        assertEquals(25, result.heartRateRecovery)
+        assertNull(result.heartRateRecovery)
     }
 
     @Test
@@ -248,24 +230,15 @@ class DomainFormulasTest {
     }
 
     @Test
-    fun loadForecaster_usesUnifiedDecayAndModelForecast() {
+    fun loadForecaster_usesOnlyExplicitPlannedLoadInputs() {
         val forecaster = LoadForecaster()
-        val current = LoadMetrics(acuteLoad = 40f, chronicLoad = 40f, acwr = 1.0f, monotony = 1.2f, strain = 300f, recoveryDebt = 10f)
-
-        val forecastAcwr = forecaster.predictWithModelForecast(
-            mlForecastTrimp = floatArrayOf(120f, 120f, 120f),
-            currentLoad = current
-        )
-        assertTrue("High forecasted load should push ACWR > 1.3 (was $forecastAcwr)", forecastAcwr > 1.3f)
-
-        val oneRestDayAcwr = forecaster.predict(emptyList(), current)
-        assertEquals(8f / 9f, oneRestDayAcwr, 0.01f)
-
-        val sevenDayRestAcwr = forecaster.predict(
-            upcomingSchedule = listOf(PlannedWorkout(dayOffset = 6, workoutType = WorkoutType.RUNNING, plannedDurationMinutes = 0, expectedIntensity = 0f)),
-            currentLoad = current
-        )
-        assertTrue("7 days of rest should drop ACWR below 0.5 (was $sevenDayRestAcwr)", sevenDayRestAcwr < 0.5f)
+        val currentDay = 20_000L
+        val noSchedule = forecaster.forecast(currentDay, mapOf(currentDay to 40.0), emptyList())
+        assertTrue(noSchedule.isEmpty())
+        val explicit = forecaster.forecast(currentDay, mapOf(currentDay to 40.0),
+            listOf(PlannedDailyLoad(currentDay + 1, 60.0)))
+        assertEquals(listOf(currentDay + 1), explicit.map { it.day })
+        assertEquals(60.0, explicit.single().dailyLoad, 0.001)
     }
 
     @Test
@@ -290,7 +263,7 @@ class DomainFormulasTest {
     }
 
     @Test
-    fun analyzeTrends_ignoresSyntheticRestDaysInConfidenceAndSimulatesDeltaImpact() {
+    fun analyzeTrends_reportsInsufficientReadinessAndNoInventedRisk() {
         val useCase = AnalyzeTrainingTrendsUseCase(fakePipeline)
         val now = System.currentTimeMillis()
         val dayMs = TimeUnit.DAYS.toMillis(1)
@@ -321,10 +294,9 @@ class DomainFormulasTest {
 
         val trends = useCase.execute(sessions)
         assertEquals(DataConfidence.LOW, trends.confidence)
-        val impacts = trends.intelligence.predictedReadinessImpact
-        assertTrue(impacts.isNotEmpty())
-        // Interval effort should reduce readiness more (more negative or lower delta) than Recovery effort
-        assertTrue((impacts["INTERVAL"] ?: 0) <= (impacts["RECOVERY"] ?: 0))
+        assertNull(trends.readinessScore)
+        assertTrue(trends.intelligence.predictedReadinessImpact.isEmpty())
+        assertEquals(0f, trends.intelligence.mlRiskScore, 0f)
         assertNull(trends.intelligence.recoveryEndTimeMillis)
     }
 

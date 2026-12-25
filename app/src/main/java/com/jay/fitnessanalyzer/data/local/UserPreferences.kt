@@ -47,26 +47,14 @@ class UserPreferences(context: Context) {
         return sharedPreferences.getInt(KEY_ALGORITHM_VERSION, 0)
     }
 
-    fun getLastProcessedProfileHash(): Int {
-        return sharedPreferences.getInt(KEY_PROFILE_HASH, 0)
-    }
-
-    private fun getProfileHash(): Int {
-        val profile = getUserProfile()
-        return Pair(Pair(profile.age, profile.weightKg), Pair(profile.heightCm, profile.isMale)).hashCode()
-    }
-
     fun isReprocessRequired(currentAlgorithmVersion: Int): Boolean {
         val lastVersion = getLastProcessedAlgorithmVersion()
-        val lastProfileHash = getLastProcessedProfileHash()
-        val currentProfileHash = getProfileHash()
-        return lastVersion < currentAlgorithmVersion || lastProfileHash != currentProfileHash
+        return lastVersion < currentAlgorithmVersion
     }
 
     fun markReprocessed(currentAlgorithmVersion: Int) {
         sharedPreferences.edit().apply {
             putInt(KEY_ALGORITHM_VERSION, currentAlgorithmVersion)
-            putInt(KEY_PROFILE_HASH, getProfileHash())
             apply()
         }
     }
@@ -79,6 +67,5 @@ class UserPreferences(context: Context) {
         private const val KEY_CLOUD_TOKEN = "cloud_token"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_ALGORITHM_VERSION = "last_processed_algorithm_version"
-        private const val KEY_PROFILE_HASH = "last_processed_profile_hash"
     }
 }

@@ -125,23 +125,6 @@ fun LongitudinalTrendsSection(
             )
         }
 
-        if (trends.confidence != DataConfidence.LOW) {
-            TrendCard(
-                modifier = Modifier.fillMaxWidth(),
-                label = "ML PREDICTIVE RISK",
-                value = String.format(Locale.US, "%.3f", trends.intelligence.mlRiskScore),
-                subValue = "Neural Sequence Probability",
-                color = when {
-                    trends.intelligence.mlRiskScore > 0.7f -> MaterialTheme.colorScheme.error
-                    trends.intelligence.mlRiskScore > 0.4f -> ZenSoftWarn
-                    else -> ZenSoftSuccess
-                },
-                sparkData = emptyList(),
-                isDark = isDark,
-                onClick = { onMetricClick?.invoke(MetricType.ML_PREDICTIVE_RISK) }
-            )
-        }
-
         val allInsights = remember(trends.insights, trends.intelligence.trendInsights) {
             (trends.insights + trends.intelligence.trendInsights).distinctBy { it.title }
         }

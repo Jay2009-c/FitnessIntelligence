@@ -95,15 +95,15 @@ fun EnhancedWorkoutCard(session: WorkoutSession, onClick: () -> Unit, isDark: Bo
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
-                TrainingEffectBadge(session.trainingEffectLabel ?: "Analyzing")
+                TrainingEffectBadge(session.trainingEffectLabel ?: "Session")
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MainStatItem("VO2 MAX", String.format(Locale.US, "%.1f", session.estimatedVo2Max ?: 0f), MaterialTheme.colorScheme.primary)
-                MainStatItem("LOAD", String.format(Locale.US, "%.0f", session.trimpScore ?: 0f), MaterialTheme.colorScheme.error)
-                MainStatItem("RECOVERY", "${session.estimatedRecoveryHours ?: 0}h", MaterialTheme.colorScheme.tertiary)
+                MainStatItem("VO2 MAX", session.estimatedVo2Max?.let { String.format(Locale.US, "%.1f", it) } ?: "--", MaterialTheme.colorScheme.primary)
+                MainStatItem("LOAD", session.trimpScore?.let { String.format(Locale.US, "%.0f", it) } ?: "--", MaterialTheme.colorScheme.error)
+                MainStatItem("RECOVERY", session.estimatedRecoveryHours?.let { "${it}h" } ?: "--", MaterialTheme.colorScheme.tertiary)
             }
 
             Spacer(modifier = Modifier.height(16.dp))

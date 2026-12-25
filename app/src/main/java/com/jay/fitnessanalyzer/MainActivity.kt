@@ -12,16 +12,15 @@ import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import com.jay.fitnessanalyzer.data.local.FitnessDatabase
-import com.jay.fitnessanalyzer.data.local.UserPreferences
-import com.jay.fitnessanalyzer.data.repository.WorkoutRepositoryImpl
-import com.jay.fitnessanalyzer.domain.usecase.*
+import com.jay.fitnessanalyzer.data.runtime.FitnessRuntime
+import com.jay.fitnessanalyzer.data.runtime.FitnessRuntimeFactory
 import com.jay.fitnessanalyzer.presentation.dashboard.DashboardScreen
 import com.jay.fitnessanalyzer.presentation.dashboard.DashboardViewModel
 import com.jay.fitnessanalyzer.presentation.dashboard.DashboardViewModelFactory
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private lateinit var runtime: FitnessRuntime
 
     private val neededPermissions = setOf(
         HealthPermission.getReadPermission(ExerciseSessionRecord::class),
@@ -41,25 +40,13 @@ class MainActivity : ComponentActivity() {
         HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
     )
 
-    private lateinit var predictionPipeline: FitnessPredictionPipeline
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        predictionPipeline = LegacyEnsemblePipeline(EnsembleInferenceEngine(applicationContext))
-
-        val database = FitnessDatabase.getDatabase(applicationContext)
-        val workoutDao = database.workoutDao()
-        val userPreferences = UserPreferences(applicationContext)
-
-        val intelligenceEngine = TrainingIntelligenceEngine()
-
-        val calculateUseCase = CalculateAdvancedMetricsUseCase(predictionPipeline, intelligenceEngine)
-        val analyzeTrendsUseCase = AnalyzeTrainingTrendsUseCase(predictionPipeline, intelligenceEngine = intelligenceEngine)
-
-        val repository = WorkoutRepositoryImpl(applicationContext, workoutDao, userPreferences, calculateUseCase)
-
-        val factory = DashboardViewModelFactory(repository, workoutDao, calculateUseCase, analyzeTrendsUseCase, userPreferences)
+        runtime = FitnessRuntimeFactory.create(applicationContext)
+        val factory = DashboardViewModelFactory(runtime.repository, runtime.database.workoutDao(),
+            runtime.calculateUseCase, runtime.analyzeTrendsUseCase, runtime.userPreferences)
         val viewModel = ViewModelProvider(this, factory)[DashboardViewModel::class.java]
 
         val requestPermissionContract = PermissionController.createRequestPermissionResultContract()
@@ -93,8 +80,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        predictionPipeline.close()
-    }
 }

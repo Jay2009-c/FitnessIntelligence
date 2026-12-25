@@ -8,6 +8,7 @@ package com.jay.fitnessanalyzer.domain.model
 /**
  * The consolidated "Interpretation Vector" used for final readiness synthesis.
  */
+@Deprecated("Legacy positional M1-M6 feature vector; not used by production analysis.")
 data class AIFeatureVector(
     val loadZScore: Float,
     val intensityEfficiency: Float,

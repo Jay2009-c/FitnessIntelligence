@@ -1,0 +1,19 @@
+# Physiological architecture refactor baseline
+
+- Repository baseline commit: `913c97e39dfeff69aa752e19fa64991239ce9eaf`
+- Room baseline: schema version 5, `exportSchema = false`, destructive migration fallback enabled.
+- No `app/schemas` export or sample Room database fixture was present in the workspace.
+- The Gradle wrapper distribution was not cached in the writable environment. Attempts to use the default cache failed on its read-only lock file; an isolated `/tmp` cache could not download the distribution because network access is denied.
+- UI regression screenshots were not captured because the app could not be built/launched in this environment.
+
+## Legacy TFLite asset checksums
+
+| Asset | SHA-256 |
+|---|---|
+| `adaptive_load_forecaster.tflite` | `95b37af078b7846ca0aa8a2176ef126f99dbb6bd92094aefa13641f78fd7e003` |
+| `global_correction_layer.tflite` | `d2a6a06813ab56f746c7dad55aef8a6ccef1fb827060cd50561dd688c16ba99b` |
+| `recovery_regressor.tflite` | `fbd49f8b93d34022289db633044de830d977a0f6b8af2fcfc2dee0843c50ef6a` |
+| `temporal_risk_engine.tflite` | `c594fdcf2e852ea2e610cda5fd570485ebf786cf48be877464fb8fa958cbe047` |
+| `trimp_neural_refiner.tflite` | `d7f459fad871fa8bda7d63373c289104504f5489a1e63e10c6dafe62771c3f70` |
+| `vo2max_ensemble_refiner.tflite` | `97913a8e8835f6463838be44adf7bfce8fffc17e05ef025d209afa43cf8f7994` |
+

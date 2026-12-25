@@ -8,6 +8,8 @@ import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.jay.fitnessanalyzer.data.local.UserPreferences
+import com.jay.fitnessanalyzer.data.local.FitnessAnalysisDao
+import com.jay.fitnessanalyzer.data.local.ProcessingStateEntity
 import com.jay.fitnessanalyzer.data.local.WorkoutDao
 import com.jay.fitnessanalyzer.data.local.WorkoutSessionEntity
 import com.jay.fitnessanalyzer.data.local.toDomain
@@ -15,6 +17,7 @@ import com.jay.fitnessanalyzer.data.local.toEntity
 import com.jay.fitnessanalyzer.domain.model.*
 import com.jay.fitnessanalyzer.domain.repository.WorkoutRepository
 import com.jay.fitnessanalyzer.domain.usecase.CalculateAdvancedMetricsUseCase
+import com.jay.fitnessanalyzer.domain.usecase.AnalyzeTrainingStateUseCase
 import com.jay.fitnessanalyzer.domain.usecase.TrainingDataUtils
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -24,128 +27,109 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.security.MessageDigest
 
 class WorkoutRepositoryImpl(
     private val context: Context,
     private val workoutDao: WorkoutDao,
     private val userPreferences: UserPreferences,
-    private val calculateUseCase: CalculateAdvancedMetricsUseCase
+    private val calculateUseCase: CalculateAdvancedMetricsUseCase,
+    private val fitnessAnalysisDao: FitnessAnalysisDao? = null,
+    private val fitnessAnalysisRepository: FitnessAnalysisRepository? = null,
+    private val analyzeTrainingStateUseCase: AnalyzeTrainingStateUseCase = AnalyzeTrainingStateUseCase(),
+    private val requestedHistoryDays: Long = DEFAULT_HISTORY_DAYS,
 ) : WorkoutRepository {
+    init { require(requestedHistoryDays > 0L) { "requestedHistoryDays must be positive" } }
+
+    data class AvailableHistory(val requestedDays: Long, val earliestReturnedMillis: Long?, val recordCount: Int)
+
+    suspend fun availableHistory(): AvailableHistory {
+        val rows = workoutDao.getAllWorkouts()
+        return AvailableHistory(requestedHistoryDays, rows.minOfOrNull { it.startTimeMillis }, rows.size)
+    }
+
+    suspend fun isReprocessRequired(): Boolean {
+        val version = CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION.toString()
+        val persisted = fitnessAnalysisDao?.processingState()
+        return if (persisted != null) {
+            persisted.algorithmVersion != version || persisted.processingStatus !in setOf("COMPLETED", "COMPLETED_EMPTY")
+        } else userPreferences.isReprocessRequired(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION)
+    }
     private val client by lazy { HealthConnectClient.getOrCreate(context) }
 
     private val _summaryState = MutableStateFlow<WorkoutSummaryState>(WorkoutSummaryState.Idle)
 
-    private suspend fun getScientificRestingHr(): Double {
-        val now = Instant.now()
-        val filter = TimeRangeFilter.between(now.minus(30, ChronoUnit.DAYS), now)
-        
-        return try {
-            // 1. Try RestingHeartRateRecord directly (Samsung Health, Mi Fitness, Garmin, Fitbit)
-            val rhrRecords = mutableListOf<RestingHeartRateRecord>()
-            var pageToken: String? = null
-            do {
-                val rhrRes = client.readRecords(
-                    ReadRecordsRequest(
-                        recordType = RestingHeartRateRecord::class,
-                        timeRangeFilter = filter,
-                        pageToken = pageToken
-                    )
-                )
-                rhrRecords.addAll(rhrRes.records)
-                pageToken = rhrRes.pageToken
-            } while (pageToken != null)
-
-            if (rhrRecords.isNotEmpty()) {
-                val directRhr = rhrRecords.map { it.beatsPerMinute.toDouble() }.average()
-                if (!directRhr.isNaN() && directRhr > 0) {
-                    return directRhr.coerceIn(38.0, 90.0)
-                }
-            }
-
-            // 2. Fallback to night-time HR samples
-            val hrRecords = mutableListOf<HeartRateRecord>()
-            pageToken = null
-            do {
-                val response = client.readRecords(
-                    ReadRecordsRequest(
-                        recordType = HeartRateRecord::class,
-                        timeRangeFilter = filter,
-                        pageToken = pageToken
-                    )
-                )
-                hrRecords.addAll(response.records)
-                pageToken = response.pageToken
-            } while (pageToken != null)
-
-            val allHrSamples = hrRecords.flatMap { it.samples }.map { it.beatsPerMinute }.sorted()
-            val sleepSamples = hrRecords.flatMap { it.samples }
-                .filter { 
-                    val hour = it.time.atZone(ZoneId.systemDefault()).hour
-                    hour in 2..6 
-                }
-                .map { it.beatsPerMinute }
-                .sorted()
-            
-            if (sleepSamples.isNotEmpty()) {
-                val index = (sleepSamples.size * 0.01).toInt()
-                sleepSamples[index].toDouble().coerceIn(38.0, 80.0)
-            } else if (allHrSamples.isNotEmpty()) {
-                val index = (allHrSamples.size * 0.01).toInt()
-                allHrSamples[index].toDouble().coerceIn(38.0, 85.0)
-            } else 60.0
-        } catch (_: Exception) {
-            60.0
-        }
-    }
-
     override suspend fun reprocessAndSaveAllWorkouts(force: Boolean) {
         val currentVersion = CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION
-        if (!force && !userPreferences.isReprocessRequired(currentVersion)) {
+        if (!force && !isReprocessRequired()) {
             return
         }
 
         try {
+            fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
+                algorithmVersion = currentVersion.toString(), profileFingerprint = "pending",
+                featureSchemaVersion = "1", modelRegistryVersion = "none",
+                lastProcessedSourceTimestamp = null, lastSuccessfulProcessingTimestamp = null,
+                processingStatus = "PROCESSING",
+            ))
             val existingEntities = workoutDao.getAllWorkouts()
             if (existingEntities.isEmpty()) {
                 userPreferences.markReprocessed(currentVersion)
+                fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
+                    algorithmVersion = currentVersion.toString(), profileFingerprint = profileFingerprint(emptyList()),
+                    featureSchemaVersion = "1", modelRegistryVersion = "none",
+                    lastProcessedSourceTimestamp = null, lastSuccessfulProcessingTimestamp = System.currentTimeMillis(),
+                    processingStatus = "COMPLETED_EMPTY",
+                ))
                 return
             }
 
-            val profile = userPreferences.getUserProfile()
-            val updatedEntities = existingEntities.map { entity ->
-                val entityAge = profile.age ?: entity.age ?: 30
-                val entityMaxHr = (208.0 - (0.7 * entityAge)).toInt()
-                entity.copy(
-                    age = entityAge,
-                    weightKg = profile.weightKg ?: entity.weightKg,
-                    heightCm = profile.heightCm ?: entity.heightCm,
-                    isMale = profile.isMale ?: entity.isMale,
-                    estimatedMaxHeartRate = entityMaxHr
-                )
-            }.sortedBy { it.startTimeMillis }
+            // Keep the profile snapshot attached when the source session was imported.
+            val updatedEntities = existingEntities.sortedBy { it.startTimeMillis }
 
             val domainSessions = updatedEntities.map { it.toDomain() }
             val reprocessedDomain = calculateUseCase.execute(domainSessions)
             val reprocessedEntities = reprocessedDomain.map { it.toEntity() }
 
             workoutDao.insertWorkouts(reprocessedEntities)
+            val snapshot = analyzeTrainingStateUseCase.analyze(
+                reprocessedDomain, reprocessedDomain.maxOfOrNull { it.endTimeMillis } ?: System.currentTimeMillis())
+            fitnessAnalysisRepository?.save(snapshot, reprocessedDomain)
             userPreferences.markReprocessed(currentVersion)
+            fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
+                algorithmVersion = currentVersion.toString(), profileFingerprint = profileFingerprint(reprocessedEntities),
+                featureSchemaVersion = "1", modelRegistryVersion = "none",
+                lastProcessedSourceTimestamp = reprocessedEntities.maxOfOrNull { it.endTimeMillis },
+                lastSuccessfulProcessingTimestamp = System.currentTimeMillis(), processingStatus = "COMPLETED",
+            ))
             safeLogD("WorkoutRepository", "Successfully reprocessed and saved ${reprocessedEntities.size} workouts with algorithm version $currentVersion")
         } catch (e: Exception) {
+            fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
+                algorithmVersion = currentVersion.toString(), profileFingerprint = "unknown",
+                featureSchemaVersion = "1", modelRegistryVersion = "none",
+                lastProcessedSourceTimestamp = null, lastSuccessfulProcessingTimestamp = null,
+                processingStatus = "FAILED",
+            ))
             safeLogE("WorkoutRepository", "Failed to reprocess workouts", e)
         }
     }
 
+    private fun profileFingerprint(rows: List<WorkoutSessionEntity>): String {
+        val source = rows.map { "${it.age}:${it.weightKg}:${it.heightCm}:${it.isMale}" }.distinct().sorted().joinToString("|")
+        return MessageDigest.getInstance("SHA-256").digest(source.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
     override suspend fun runLocalHealthConnectSync() = supervisorScope {
-        val isReprocessNeeded = userPreferences.isReprocessRequired(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION)
+        val isReprocessNeeded = isReprocessRequired()
         try {
             val exerciseRecords = mutableListOf<ExerciseSessionRecord>()
             var pageToken: String? = null
-            val timeFilter90d = TimeRangeFilter.after(Instant.now().minus(90, ChronoUnit.DAYS))
+            val timeFilter = TimeRangeFilter.after(Instant.now().minus(requestedHistoryDays, ChronoUnit.DAYS))
             do {
                 val exerciseRequest = ReadRecordsRequest(
                     recordType = ExerciseSessionRecord::class,
-                    timeRangeFilter = timeFilter90d,
+                    timeRangeFilter = timeFilter,
                     pageToken = pageToken
                 )
                 val exerciseResponse = client.readRecords(exerciseRequest)
@@ -153,14 +137,14 @@ class WorkoutRepositoryImpl(
                 pageToken = exerciseResponse.pageToken
             } while (pageToken != null)
 
-            // Fetch Sleep and HRV Records across the 90-day window to cover rest days
+            // Fetch sleep and HRV records over the same requested history window.
             val allSleepRecords = mutableListOf<SleepSessionRecord>()
             var sleepToken: String? = null
             do {
                 val sleepRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = SleepSessionRecord::class,
-                        timeRangeFilter = timeFilter90d,
+                        timeRangeFilter = timeFilter,
                         pageToken = sleepToken
                     )
                 )
@@ -174,7 +158,7 @@ class WorkoutRepositoryImpl(
                 val hrvRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = HeartRateVariabilityRmssdRecord::class,
-                        timeRangeFilter = timeFilter90d,
+                        timeRangeFilter = timeFilter,
                         pageToken = hrvToken
                     )
                 )
@@ -188,7 +172,7 @@ class WorkoutRepositoryImpl(
                 val rhrRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = RestingHeartRateRecord::class,
-                        timeRangeFilter = timeFilter90d,
+                        timeRangeFilter = timeFilter,
                         pageToken = rhrToken
                     )
                 )
@@ -202,7 +186,7 @@ class WorkoutRepositoryImpl(
                 val stepsRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = StepsRecord::class,
-                        timeRangeFilter = timeFilter90d,
+                        timeRangeFilter = timeFilter,
                         pageToken = bgStepsToken
                     )
                 )
@@ -216,7 +200,7 @@ class WorkoutRepositoryImpl(
                 val hrRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = HeartRateRecord::class,
-                        timeRangeFilter = timeFilter90d,
+                        timeRangeFilter = timeFilter,
                         pageToken = bgHrToken
                     )
                 )
@@ -244,13 +228,11 @@ class WorkoutRepositoryImpl(
                 exerciseRecords.filter { it.metadata.id !in entitiesMap.keys }
             }
 
-            val restHr = getScientificRestingHr()
             val profile = userPreferences.getUserProfile()
-            val age = profile.age ?: 30
-            val maxHr = (208.0 - (0.7 * age)).toInt()
+            val age = profile.age
             val profileWeight = profile.weightKg
             val profileHeight = profile.heightCm
-            val profileIsMale = profile.isMale ?: true
+            val profileIsMale = profile.isMale
 
             val entities = mutableListOf<WorkoutSessionEntity>()
 
@@ -386,9 +368,8 @@ class WorkoutRepositoryImpl(
                                 preferredPackage = workout.metadata.dataOrigin.packageName
                             )
 
-                            // Await Steps and calculate interval overlap proportional sum
+                            // Preserve source step records and provider aggregate without scaling partial intervals.
                             val stepsRes = stepsTask.await()
-                            var calculatedStepsSum = 0.0
                             val stepSamplesList = mutableListOf<StepSample>()
 
                             for (record in stepsRes.records) {
@@ -396,36 +377,24 @@ class WorkoutRepositoryImpl(
                                 val overlapEnd = if (record.endTime.isBefore(workout.endTime)) record.endTime else workout.endTime
 
                                 if (overlapEnd.isAfter(overlapStart)) {
-                                    val recordSec = Duration.between(record.startTime, record.endTime).seconds.coerceAtLeast(1)
-                                    val overlapSec = Duration.between(overlapStart, overlapEnd).seconds
-                                    val propSteps = record.count * (overlapSec.toDouble() / recordSec)
-
-                                    calculatedStepsSum += propSteps
-                                    stepSamplesList.add(StepSample(overlapStart.toEpochMilli(), propSteps.toInt()))
+                                    stepSamplesList.add(StepSample(record.startTime.toEpochMilli(), record.count.toInt()))
                                 }
                             }
 
-                            // Await Distance and calculate interval overlap proportional sum fallback
-                            // (workoutDurationSec reused across HR, Distance, and Active Calories)
-
-                            // Await Distance and evaluate both interval overlap sum and session-wide records
+                            // Keep distance provider-owned: only a session-wide record or aggregate is eligible.
                             val distRes = distTask.await()
-                            var calculatedDistSum = 0.0
                             var sessionWideDist = 0.0
                             for (record in distRes.records) {
                                 val overlapStart = if (record.startTime.isAfter(workout.startTime)) record.startTime else workout.startTime
                                 val overlapEnd = if (record.endTime.isBefore(workout.endTime)) record.endTime else workout.endTime
 
                                 if (overlapEnd.isAfter(overlapStart)) {
-                                    val recordSec = Duration.between(record.startTime, record.endTime).seconds.coerceAtLeast(1)
                                     val overlapSec = Duration.between(overlapStart, overlapEnd).seconds
 
                                     if (overlapSec >= (workoutDurationSec * 0.70).toLong()) {
                                         if (record.distance.inMeters > sessionWideDist) {
                                             sessionWideDist = record.distance.inMeters
                                         }
-                                    } else {
-                                        calculatedDistSum += record.distance.inMeters * (overlapSec.toDouble() / recordSec)
                                     }
                                 }
                             }
@@ -493,32 +462,20 @@ class WorkoutRepositoryImpl(
                                 sessionWideDist
                             } else if (aggDist > 0.0) {
                                 aggDist
-                            } else {
-                                calculatedDistSum
-                            }
+                            } else null
 
                             val totalCalAgg = agg[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
                             val activeCalAgg = agg[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
 
-                            val calories = if (sessionWideActiveCal > 0.0) {
-                                val bmr24h = (10.0 * (profileWeight ?: 70f)) + (6.25 * (profileHeight ?: 175f)) - (5.0 * age) + (if (profileIsMale) 5.0 else -161.0)
-                                val proRatedBmr = bmr24h * (workoutDurationSec.toDouble() / 86400.0)
-                                sessionWideActiveCal + proRatedBmr
-                            } else if (activeCalAgg != null && activeCalAgg > 0) {
-                                val bmr24h = (10.0 * (profileWeight ?: 70f)) + (6.25 * (profileHeight ?: 175f)) - (5.0 * age) + (if (profileIsMale) 5.0 else -161.0)
-                                val proRatedBmr = bmr24h * (workoutDurationSec.toDouble() / 86400.0)
-                                activeCalAgg + proRatedBmr
-                            } else if (totalCalAgg != null && totalCalAgg > 0) {
-                                totalCalAgg
-                            } else if (rawActiveCalSum > 0.0) {
-                                val bmr24h = (10.0 * (profileWeight ?: 70f)) + (6.25 * (profileHeight ?: 175f)) - (5.0 * age) + (if (profileIsMale) 5.0 else -161.0)
-                                val proRatedBmr = bmr24h * (workoutDurationSec.toDouble() / 86400.0)
-                                rawActiveCalSum + proRatedBmr
-                            } else {
-                                null
+                            val calories = when {
+                                sessionWideActiveCal > 0.0 -> sessionWideActiveCal
+                                activeCalAgg != null && activeCalAgg > 0.0 -> activeCalAgg
+                                totalCalAgg != null && totalCalAgg > 0.0 -> totalCalAgg
+                                rawActiveCalSum > 0.0 -> rawActiveCalSum
+                                else -> null
                             }
 
-                            val steps = if (calculatedStepsSum > 0.0) calculatedStepsSum.toInt().toLong() else agg[StepsRecord.COUNT_TOTAL]
+                            val steps = agg[StepsRecord.COUNT_TOTAL]
                             val elevation = agg[ElevationGainedRecord.ELEVATION_GAINED_TOTAL]?.inMeters
                             val avgPower = agg[PowerRecord.POWER_AVG]?.inWatts
                             val coveredHrSec = WorkoutHeartRateProcessor.coveredDurationSeconds(hrSamples)
@@ -531,11 +488,11 @@ class WorkoutRepositoryImpl(
 
                             val sessionAvgHr = timeWeightedAvgHr
                                 ?: agg[HeartRateRecord.BPM_AVG]?.toDouble()
-                                ?: (if (hrSamples.isNotEmpty()) hrSamples.map { it.bpm }.average() else 120.0)
+                                ?: hrSamples.takeIf { it.isNotEmpty() }?.map { it.bpm }?.average()
                             val sessionMaxHr = if (hrSamples.isNotEmpty()) {
                                 hrSamples.maxOf { it.bpm }.toDouble()
                             } else {
-                                agg[HeartRateRecord.BPM_MAX]?.toDouble() ?: 170.0
+                                agg[HeartRateRecord.BPM_MAX]?.toDouble()
                             }
 
                             val durMin = Duration.between(workout.startTime, workout.endTime).toMinutes().toFloat()
@@ -545,8 +502,8 @@ class WorkoutRepositoryImpl(
                                 !it.time.isAfter(workout.endTime.plus(12, ChronoUnit.HOURS))
                             }.maxByOrNull { it.time }
 
-                            val workoutRhr = dayRhrRecord?.beatsPerMinute?.toInt() ?: restHr.toInt()
-                            val isRhrEstimated = dayRhrRecord == null
+                            val workoutRhr = dayRhrRecord?.beatsPerMinute?.toInt()
+                            val isRhrEstimated = false
 
                             WorkoutSessionEntity(
                                 id = workout.metadata.id,
@@ -560,16 +517,16 @@ class WorkoutRepositoryImpl(
                                 heightCm = profileHeight,
                                 isMale = profileIsMale,
                                 restingHeartRate = workoutRhr,
-                                estimatedMaxHeartRate = maxHr,
-                                averageHeartRate = sessionAvgHr.toFloat(),
-                                peakHeartRate = sessionMaxHr.toInt(),
+                                estimatedMaxHeartRate = null,
+                                averageHeartRate = sessionAvgHr?.toFloat(),
+                                peakHeartRate = sessionMaxHr?.toInt(),
                                 caloriesKcal = calories?.toFloat(),
-                                distanceMeters = dist.toFloat(),
+                                distanceMeters = dist?.toFloat(),
                                 totalSteps = steps?.toInt(),
-                                averagePaceMinPerKm = if (dist > 10.0) (Duration.between(workout.startTime, workout.endTime).toMinutes().toDouble() / (dist / 1000.0)).toFloat() else null,
+                                averagePaceMinPerKm = dist?.takeIf { it > 10.0 }?.let { (Duration.between(workout.startTime, workout.endTime).toMinutes().toDouble() / (it / 1000.0)).toFloat() },
                                 bestPaceMinPerKm = null,
                                 averageCadence = if (durMin > 0 && steps != null) steps.toFloat() / durMin else null,
-                                averageStrideLengthMeters = if (steps != null && steps > 0) (dist / steps).toFloat() else null,
+                                averageStrideLengthMeters = if (steps != null && steps > 0 && dist != null) (dist / steps).toFloat() else null,
                                 elevationGainedMeters = elevation?.toFloat(),
                                 averagePowerWatts = avgPower?.toFloat(),
                                 maxPowerWatts = null,
@@ -577,15 +534,15 @@ class WorkoutRepositoryImpl(
                                 sleepHours = sleepHrs,
                                 deepSleepPct = deepSleepPct,
                                 remSleepPct = remSleepPct,
-                                isHrvEstimated = false,
+                                isHrvEstimated = avgHrv != null,
                                 isRestingHrEstimated = isRhrEstimated,
                                 ambientTempCelsius = null,
                                 heatIndex = null,
-                                sensorQuality = if (hrSamples.isEmpty()) SensorQuality.POOR else SensorQuality.EXCELLENT,
+                                sensorQuality = SensorQuality.UNKNOWN,
                                 heartRateSamples = hrSamples,
                                 paceSamples = paceSamplesList,
                                 stepSamples = stepSamplesList,
-                                estimatedVo2Max = 0f,
+                                estimatedVo2Max = null,
                                 uthVo2Max = null,
                                 cooperVo2Max = null,
                                 acsmVo2Max = null,
@@ -593,12 +550,12 @@ class WorkoutRepositoryImpl(
                                 banisterTrimp = null,
                                 edwardsTrimp = null,
                                 luciaTrimp = null,
-                                trimpScore = 0f,
-                                tsbScore = 0f,
-                                strainScore = 0f,
-                                estimatedRecoveryHours = 0,
+                                trimpScore = null,
+                                tsbScore = null,
+                                strainScore = null,
+                                estimatedRecoveryHours = null,
                                 heartRateRecovery = null,
-                                readinessScore = 100f,
+                                readinessScore = null,
                                 estimatedRpe = null,
                                 aerobicEfficiency = null,
                                 efficiencyFactor = null,
@@ -612,7 +569,7 @@ class WorkoutRepositoryImpl(
                                 trainingEffectLabel = if (hrSamples.isEmpty()) "Summary" else "Series",
                                 hrZoneDistribution = null,
                                 paceZoneDistribution = null,
-                                confidenceScore = 1.0f,
+                                confidenceScore = 0.0f,
                                 hasMissingHeartRateData = hrSamples.isEmpty(),
                                 hasGpsDropouts = false,
                                 containsOutlierData = false,
@@ -674,8 +631,8 @@ class WorkoutRepositoryImpl(
                                 !it.time.isAfter(primarySleep.endTime.plus(12, ChronoUnit.HOURS))
                             }.maxByOrNull { it.time }
 
-                            val restRhr = dayRhrRecord?.beatsPerMinute?.toInt() ?: restHr.toInt()
-                            val isRhrEstimated = dayRhrRecord == null
+                            val restRhr = dayRhrRecord?.beatsPerMinute?.toInt()
+                            val isRhrEstimated = false
 
                             // Anchor rest-day window to the local calendar day of dayEpoch
                             val restDayStartMs = TrainingDataUtils.localDayStartMillis(dayEpoch)
@@ -691,10 +648,7 @@ class WorkoutRepositoryImpl(
                             val bgSteps = bgStepRecords.sumOf { it.count }.toInt().takeIf { it > 0 }
                             val bgStepSamples = bgStepRecords.map { StepSample(it.startTime.toEpochMilli(), it.count.toInt()) }
 
-                            val bgDist = if (bgSteps != null && bgSteps > 0) {
-                                val hM = (profileHeight ?: 175f) / 100f
-                                (bgSteps * hM * 0.415f).coerceAtLeast(0f)
-                            } else 0f
+                            val bgDist: Float? = null
 
                             // Daily (non-workout) HR stays 1-min sampled without workout filtering or time-weighting
                             val bgHrSamples = allDailyHrRecords.filter {
@@ -722,7 +676,7 @@ class WorkoutRepositoryImpl(
                                     heightCm = profileHeight,
                                     isMale = profileIsMale,
                                     restingHeartRate = restRhr,
-                                    estimatedMaxHeartRate = maxHr,
+                                    estimatedMaxHeartRate = null,
                                     averageHeartRate = bgAvgHr,
                                     peakHeartRate = bgPeakHr,
                                     caloriesKcal = null,
@@ -739,11 +693,11 @@ class WorkoutRepositoryImpl(
                                     sleepHours = sleepHrs,
                                     deepSleepPct = deepSleepPct,
                                     remSleepPct = remSleepPct,
-                                    isHrvEstimated = dayHrv == null,
+                                    isHrvEstimated = dayHrv != null,
                                     isRestingHrEstimated = isRhrEstimated,
                                     ambientTempCelsius = null,
                                     heatIndex = null,
-                                    sensorQuality = SensorQuality.GOOD,
+                                    sensorQuality = SensorQuality.UNKNOWN,
                                     heartRateSamples = bgHrSamples,
                                     paceSamples = emptyList(),
                                     stepSamples = bgStepSamples,
@@ -752,29 +706,29 @@ class WorkoutRepositoryImpl(
                                     uthVo2Max = null,
                                     acsmVo2Max = null,
                                     friendVo2Max = null,
-                                    banisterTrimp = 0f,
-                                    edwardsTrimp = 0f,
-                                    luciaTrimp = 0f,
-                                    trimpScore = 0f,
-                                    tsbScore = 0f,
-                                    strainScore = 0f,
-                                    estimatedRecoveryHours = 0,
+                                    banisterTrimp = null,
+                                    edwardsTrimp = null,
+                                    luciaTrimp = null,
+                                    trimpScore = null,
+                                    tsbScore = null,
+                                    strainScore = null,
+                                    estimatedRecoveryHours = null,
                                     heartRateRecovery = null,
-                                    readinessScore = 100f,
+                                    readinessScore = null,
                                     estimatedRpe = null,
                                     aerobicEfficiency = null,
                                     efficiencyFactor = null,
                                     intensityFactor = null,
-                                    mechanicalLoad = 0f,
-                                    locomotionStress = 0f,
-                                    mechanicalDensity = 0f,
+                                    mechanicalLoad = null,
+                                    locomotionStress = null,
+                                    mechanicalDensity = null,
                                     heartRateDriftPercent = 0f,
                                     aerobicLoad = 0f,
                                     anaerobicLoad = 0f,
                                     trainingEffectLabel = "Rest Day",
                                     hrZoneDistribution = null,
                                     paceZoneDistribution = null,
-                                    confidenceScore = 1.0f,
+                                    confidenceScore = 0.0f,
                                     hasMissingHeartRateData = bgHrSamples.isEmpty(),
                                     hasGpsDropouts = false,
                                     containsOutlierData = false,
@@ -788,30 +742,40 @@ class WorkoutRepositoryImpl(
 
             entities.forEach { entitiesMap[it.id] = it }
 
-            val unifiedEntities = entitiesMap.values.map { entity ->
-                val entityAge = profile.age ?: entity.age ?: 30
-                val entityMaxHr = (208.0 - (0.7 * entityAge)).toInt()
-                entity.copy(
-                    age = entityAge,
-                    weightKg = profile.weightKg ?: entity.weightKg,
-                    heightCm = profile.heightCm ?: entity.heightCm,
-                    isMale = profile.isMale ?: entity.isMale,
-                    estimatedMaxHeartRate = entityMaxHr
-                )
-            }.sortedBy { it.startTimeMillis }
+            val unifiedEntities = entitiesMap.values.sortedBy { it.startTimeMillis }
+            val entitiesToProcess = if (isReprocessNeeded) unifiedEntities else entities
 
-            if (unifiedEntities.isNotEmpty()) {
-                val analyzed = calculateUseCase.execute(unifiedEntities.map { it.toDomain() }).map { it.toEntity() }
+            if (entitiesToProcess.isNotEmpty()) {
+                val analyzed = calculateUseCase.execute(entitiesToProcess.map { it.toDomain() }).map { it.toEntity() }
                 workoutDao.insertWorkouts(analyzed)
+                val sourceSessions = workoutDao.getAllWorkouts().map { it.toDomain() }
+                val snapshot = analyzeTrainingStateUseCase.analyze(
+                    sourceSessions, sourceSessions.maxOfOrNull { it.endTimeMillis } ?: System.currentTimeMillis())
+                fitnessAnalysisRepository?.save(snapshot, sourceSessions)
                 userPreferences.markReprocessed(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION)
+                fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
+                    algorithmVersion = CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION.toString(),
+                    profileFingerprint = profileFingerprint(workoutDao.getAllWorkouts()),
+                    featureSchemaVersion = "1", modelRegistryVersion = "none",
+                    lastProcessedSourceTimestamp = sourceSessions.maxOfOrNull { it.endTimeMillis },
+                    lastSuccessfulProcessingTimestamp = System.currentTimeMillis(), processingStatus = "COMPLETED",
+                ))
             }
         } catch (e: Exception) {
             Log.e("Sync", "Sync error", e)
-            if (userPreferences.isReprocessRequired(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION)) {
+            fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
+                algorithmVersion = CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION.toString(),
+                profileFingerprint = "unknown", featureSchemaVersion = "1", modelRegistryVersion = "none",
+                lastProcessedSourceTimestamp = null, lastSuccessfulProcessingTimestamp = null,
+                processingStatus = "FAILED",
+            ))
+            if (isReprocessRequired()) {
                 reprocessAndSaveAllWorkouts(force = true)
             }
         }
     }
+
+    companion object { const val DEFAULT_HISTORY_DAYS = 90L }
 
     private fun mapExerciseType(type: Int): WorkoutType {
         return when (type) {

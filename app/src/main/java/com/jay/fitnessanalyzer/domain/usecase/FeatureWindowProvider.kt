@@ -6,6 +6,7 @@ import com.jay.fitnessanalyzer.domain.model.WorkoutSession
 /**
  * Prepares time-series windows of daily risk features for ML inference and simulations.
  */
+@Deprecated("Legacy zero-padded M1-M6 sequence provider; retained for comparison only.")
 class FeatureWindowProvider(
     private val fitnessEngine: FitnessTrendEngine = FitnessTrendEngine()
 ) {

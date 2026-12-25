@@ -92,10 +92,9 @@ data class TrendPredictionResult(
 }
 
 /**
- * Swappable ML inference contract.
- * Current implementation: [LegacyEnsemblePipeline] (6 TFLite models).
- * Future implementation: Unified neural network adapter implementing this interface.
+ * Legacy M1-M6 compatibility contract. The production runtime does not instantiate it.
  */
+@Deprecated("Legacy aggregate prediction contract; use typed metric-specific model contracts.")
 interface FitnessPredictionPipeline : AutoCloseable {
     fun predictSession(input: SessionPredictionInput): SessionPredictionResult
     fun predictTrends(input: TrendPredictionInput): TrendPredictionResult

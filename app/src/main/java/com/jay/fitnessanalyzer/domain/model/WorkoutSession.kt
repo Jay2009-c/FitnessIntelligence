@@ -273,6 +273,6 @@ data class WorkoutSession(
      */
     val notes: String? = null
 ) {
-    val gender: Gender
-        get() = if (isMale == false) Gender.FEMALE else Gender.MALE
+    val gender: Gender?
+        get() = when (isMale) { true -> Gender.MALE; false -> Gender.FEMALE; null -> null }
 }

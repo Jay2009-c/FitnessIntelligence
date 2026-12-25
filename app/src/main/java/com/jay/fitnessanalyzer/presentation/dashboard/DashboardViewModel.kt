@@ -24,10 +24,10 @@ class DashboardViewModel(
 
     private var cachedSessionsHash: Int? = null
     private var cachedTrends: TrainingTrends? = null
+    private var cachedAnalyzedSessions: List<com.jay.fitnessanalyzer.domain.model.WorkoutSession>? = null
 
     private val _isDarkMode = MutableStateFlow(userPreferences.isDarkMode())
     val isDarkMode: StateFlow<Boolean> = _isDarkMode.asStateFlow()
-    private val profileVersion = MutableStateFlow(0)
 
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
@@ -42,38 +42,20 @@ class DashboardViewModel(
         _isDarkMode.value = nextMode
     }
 
-    val viewState: StateFlow<DashboardState> = combine(
-        workoutDao.readLocalDatabaseStream().distinctUntilChanged(),
-        profileVersion
-    ) { records, _ ->
-        val profile = userPreferences.getUserProfile()
-        val domainSessions = records.map { entity ->
-            val domain = entity.toDomain()
-            val age = profile.age ?: domain.age
-            val estimatedMaxHr = age?.let { (208.0 - 0.7 * it).toInt() } ?: domain.estimatedMaxHeartRate
-            domain.copy(
-                age = age,
-                weightKg = profile.weightKg ?: domain.weightKg,
-                heightCm = profile.heightCm ?: domain.heightCm,
-                isMale = profile.isMale ?: domain.isMale,
-                estimatedMaxHeartRate = estimatedMaxHr
-            )
-        }
-        val currentHash = Pair(
-            domainSessions.map { Pair(it.sessionId, it.startTimeMillis) },
-            profile
-        ).hashCode()
-
-        val analyzedList = calculateUseCase.execute(domainSessions)
+    val viewState: StateFlow<DashboardState> = workoutDao.readLocalDatabaseStream().distinctUntilChanged().map { records ->
+        val domainSessions = records.map { it.toDomain() }
+        val currentHash = domainSessions.hashCode()
         val trends = if (currentHash == cachedSessionsHash && cachedTrends != null) {
             cachedTrends!!
         } else {
+            val analyzedList = calculateUseCase.execute(domainSessions)
             val newTrends = analyzeTrendsUseCase.execute(analyzedList)
             cachedSessionsHash = currentHash
             cachedTrends = newTrends
+            cachedAnalyzedSessions = analyzedList
             newTrends
         }
-        DashboardState.Success(analyzedList, trends) as DashboardState
+        DashboardState.Success(cachedAnalyzedSessions.orEmpty(), trends) as DashboardState
     }
         .flowOn(Dispatchers.Default)
         .catch { err ->
@@ -87,7 +69,7 @@ class DashboardViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             _isSyncing.value = true
             try {
-                if (userPreferences.isReprocessRequired(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION)) {
+                if (repository.isReprocessRequired()) {
                     repository.reprocessAndSaveAllWorkouts(force = true)
                 }
                 repository.runLocalHealthConnectSync()
@@ -101,18 +83,8 @@ class DashboardViewModel(
 
     fun saveUserProfile(profile: UserProfile) {
         userPreferences.saveUserProfile(profile)
-        profileVersion.value += 1
-        viewModelScope.launch(Dispatchers.IO) {
-            _isSyncing.value = true
-            try {
-                repository.reprocessAndSaveAllWorkouts(force = true)
-                repository.runLocalHealthConnectSync()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            } finally {
-                _isSyncing.value = false
-            }
-        }
+        // Profile edits apply to future imports. Historical session snapshots are preserved.
+        triggerLocalSyncPipeline()
     }
 
     fun getUserProfile(): UserProfile = userPreferences.getUserProfile()

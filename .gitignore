@@ -1,5 +1,6 @@
 /jay.jks
 /java_pid8846.hprof
+/.gradle
 /.gradle/9.4.1/checksums/checksums.lock
 /.gradle/9.4.1/checksums/md5-checksums.bin
 /.gradle/9.4.1/checksums/sha1-checksums.bin
@@ -3258,3 +3259,6 @@
 /app/release/output-metadata.json
 /app/build/generated/ksp/debug/kotlin/com/jay/fitnessanalyzer/data/local/FitnessDatabase_Impl.kt
 /app/build/generated/ksp/debug/kotlin/com/jay/fitnessanalyzer/data/local/WorkoutDao_Impl.kt
+/.gradle/
+/app/build/
+/build/

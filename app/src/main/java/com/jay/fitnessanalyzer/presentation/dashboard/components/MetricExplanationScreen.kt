@@ -321,68 +321,41 @@ fun buildMetricExplanationData(
     trends: TrainingTrends?,
     latestSession: WorkoutSession?
 ): MetricExplanationData {
-    val acwr = trends?.loadMetrics?.acwr ?: 1.0f
-    val tsb = trends?.fitnessMetrics?.tsb ?: 0.0f
-    val readiness = trends?.readinessScore ?: 65
-    val acuteLoad = trends?.loadMetrics?.acuteLoad ?: 0f
-    val chronicLoad = trends?.loadMetrics?.chronicLoad ?: 0f
-    val mlRisk = trends?.intelligence?.mlRiskScore ?: 0f
-    val hrv = latestSession?.hrvRmssd ?: 60f
-    val vo2 = trends?.vo2Max ?: 45f
+    val acwr = trends?.loadMetrics?.acwr
+    val tsb = trends?.fitnessMetrics?.tsb
+    val readiness = trends?.readinessScore
+    val acuteLoad = trends?.loadMetrics?.acuteLoad
+    val chronicLoad = trends?.loadMetrics?.chronicLoad
+    val hrv = latestSession?.let { session -> session.hrvRmssd?.takeIf { it.isFinite() && it > 0f && !session.isHrvEstimated } }
+    val vo2 = trends?.vo2Max?.takeIf { it > 0f }
 
     return when (type) {
         MetricType.ACWR_RATIO -> MetricExplanationData(
             type = type,
             title = "Acute:Chronic Workload Ratio (ACWR)",
-            subtitle = "Fatigue vs. Fitness Balance Index",
+            subtitle = "Descriptive ratio of modeled load views",
             category = "Training Load Dynamics",
-            currentValue = String.format(Locale.US, "%.2f", acwr),
-            statusText = when {
-                acwr > 1.5f -> "High Risk Zone"
-                acwr > 1.3f -> "Overreaching Risk"
-                acwr >= 0.8f -> "Optimal Sweet Spot"
-                else -> "Under-training Zone"
-            },
-            statusColor = when {
-                acwr > 1.5f -> ZenSoftError
-                acwr > 1.3f -> ZenSoftWarn
-                else -> ZenSoftSuccess
-            },
-            overview = "ACWR evaluates short-term training load fatigue relative to your long-term fitness baseline. Maintaining an optimal ratio prevents overuse injuries while maximizing athletic progression.",
-            scientificFormula = "ACWR = ATL_7day / CTL_42day using Exponentially Weighted Moving Average (EWMA) to weight recent workouts higher.",
-            targetRanges = listOf(
-                "0.80 - 1.30" to "Optimal Sweet Spot — High fitness gains with minimal injury risk",
-                "1.30 - 1.50" to "Overreaching Risk — Moderate fatigue accumulation",
-                "> 1.50" to "High Injury Risk — Exponentially increased risk of musculoskeletal breakdown",
-                "< 0.80" to "Under-training Zone — Risk of detraining and loss of aerobic capacity"
-            ),
-            recommendations = listOf(
-                "Keep weekly training volume increases below 10% to prevent sudden ACWR spikes.",
-                "If ACWR exceeds 1.3, substitute high-impact intervals with active recovery sessions.",
-                "Ensure sufficient sleep and nutrition on days following heavy acute load."
-            )
+            currentValue = acwr?.let { String.format(Locale.US, "%.2f", it) } ?: "--",
+            statusText = if (acwr == null) "Insufficient load history" else "Descriptive only",
+            statusColor = ZenSoftWarn,
+            overview = "This is a ratio of two modeled summaries of recorded session load. It is not a direct measure of fatigue, fitness, safety, or injury probability.",
+            scientificFormula = "ACWR = ATL_7day / CTL_28day in the current reference view.",
+            targetRanges = emptyList(),
+            recommendations = emptyList()
         )
 
         MetricType.FITNESS_BALANCE_TSB -> MetricExplanationData(
             type = type,
             title = "Training Stress Balance (TSB Form)",
-            subtitle = "Net Athletic Freshness Indicator",
+            subtitle = "Difference between two modeled load states",
             category = "Physiological Form",
-            currentValue = String.format(Locale.US, "%.1f", tsb),
-            statusText = if (tsb >= 0) "Fresh & Primed" else "Accumulated Fatigue",
-            statusColor = if (tsb >= 0) ZenSoftSuccess else ZenSoftError,
-            overview = "TSB represents your freshness or Form. It measures how fresh your neuromuscular system is by subtracting acute 7-day fatigue from chronic 42-day baseline fitness.",
-            scientificFormula = "TSB(t) = CTL(t-1) - ATL(t-1)\nPositive TSB indicates freshness; negative TSB indicates training fatigue.",
-            targetRanges = listOf(
-                "+15 to +25" to "Race Taper Peak — Maximum freshness for competition",
-                "-10 to +10" to "Productive Training Zone — Sustainable adaptation",
-                "-30 to -10" to "High Fatigue Zone — Requires structured recovery",
-                "< -30" to "Overtraining Warning — High systemic exhaustion"
-            ),
-            recommendations = listOf(
-                "Schedule a taper week when TSB drops below -20 for more than 5 consecutive days.",
-                "Target a TSB of +15 to +20 on race or competition day for peak power output."
-            )
+            currentValue = tsb?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
+            statusText = if (tsb == null) "Insufficient load history" else "Descriptive load balance",
+            statusColor = ZenSoftWarn,
+            overview = "TSB is a difference between exponentially weighted load summaries. It is not a measured freshness, fatigue, or performance state.",
+            scientificFormula = "TSB = CTL_42day - ATL_7day.",
+            targetRanges = emptyList(),
+            recommendations = emptyList()
         )
 
         MetricType.HRV_RMSSD -> MetricExplanationData(
@@ -390,10 +363,10 @@ fun buildMetricExplanationData(
             title = "Heart Rate Variability (RMSSD)",
             subtitle = "Autonomic Nervous System Recovery",
             category = "Autonomic Health",
-            currentValue = "${hrv.toInt()} ms",
-            statusText = if (latestSession?.isHrvEstimated == true) "Physiological Proxy" else "Measured HRV Baseline",
-            statusColor = ZenSoftSuccess,
-            overview = "RMSSD measures the root mean square of successive difference between normal heartbeats. High HRV signifies strong parasympathetic nervous system (rest-and-digest) activation.",
+            currentValue = hrv?.let { "${it.toInt()} ms" } ?: "--",
+            statusText = if (hrv == null) "No direct HRV observation" else "Source observation",
+            statusColor = if (hrv == null) ZenSoftWarn else ZenSoftSuccess,
+            overview = "RMSSD is recorded by the connected source. Device protocol and measurement context affect comparisons; missing or source-estimated values are not treated as direct observations.",
             scientificFormula = "RMSSD = sqrt( 1/N * sum( (RR_{i+1} - RR_i)^2 ) )\nReflects beat-to-beat parasympathetic vagal tone.",
             targetRanges = listOf(
                 ">= Baseline" to "Optimal Recovery — Strong vagal autonomic tone",
@@ -411,108 +384,73 @@ fun buildMetricExplanationData(
             title = "Physiological Readiness Score",
             subtitle = "Composite Physical Recovery Index",
             category = "Daily Readiness",
-            currentValue = "$readiness%",
-            statusText = when {
-                readiness >= 80 -> "Peak Readiness"
-                readiness >= 50 -> "Moderate State"
+            currentValue = readiness?.let { "$it%" } ?: "--",
+            statusText = readiness?.let { value -> when {
+                value >= 80 -> "Experimental high score"
+                value >= 50 -> "Experimental middle score"
                 else -> "Restricted State"
-            },
-            statusColor = when {
-                readiness >= 80 -> ZenSoftSuccess
-                readiness >= 50 -> ZenSoftWarn
-                else -> ZenSoftError
-            },
-            overview = "Readiness Score synthesizes autonomic HRV recovery, sleep quality, training load balance (TSB), and ML-predicted fatigue risk into a single 0-100% capacity rating.",
-            scientificFormula = "Readiness = w1*HRV_zscore + w2*Sleep_score + w3*TSB_score - w4*ML_risk_score",
-            targetRanges = listOf(
-                "80 - 100%" to "Peak Performance — Green light for high-intensity intervals",
-                "50 - 79%" to "Productive Zone — Moderate training load recommended",
-                "< 50%" to "Restricted Recovery — Rest or gentle active mobility recommended"
-            ),
-            recommendations = listOf(
-                "When Readiness is < 50%, limit workout duration and avoid maximal effort intervals.",
-                "Ensure 8+ hours of quality sleep to accelerate score recovery."
-            )
+            } } ?: "Insufficient validated outcome data",
+            statusColor = ZenSoftWarn,
+            overview = "The app does not currently produce a readiness estimate because it has no independently validated target outcome.",
+            scientificFormula = "No production formula is enabled.",
+            targetRanges = emptyList(),
+            recommendations = emptyList()
         )
 
         MetricType.ACUTE_LOAD -> MetricExplanationData(
             type = type,
             title = "Acute Training Load (ATL)",
-            subtitle = "Short-Term 7-Day Fatigue",
+            subtitle = "7-day exponentially weighted reference",
             category = "Load Dynamics",
-            currentValue = "${acuteLoad.toInt()} TRIMP",
-            statusText = "7-Day Short-Term Load",
+            currentValue = acuteLoad?.let { "${it.toInt()} AU" } ?: "--",
+            statusText = "7-day EWMA reference load",
             statusColor = ZenSoftWarn,
-            overview = "ATL measures the cumulative physical fatigue accrued over the trailing 7 days of training sessions.",
+            overview = "ATL is a modeled exponentially weighted summary of recorded session load, not a direct fatigue measurement.",
             scientificFormula = "ATL(t) = ATL(t-1) + (TRIMP(t) - ATL(t-1)) * (1 - exp(-1/7))",
-            targetRanges = listOf(
-                "0 - 50" to "Low Short-Term Fatigue",
-                "50 - 120" to "Moderate Short-Term Fatigue",
-                "> 120" to "High Short-Term Fatigue"
-            ),
-            recommendations = listOf(
-                "Balance high acute load days with low TRIMP recovery workouts."
-            )
+            targetRanges = emptyList(),
+            recommendations = emptyList()
         )
 
         MetricType.CHRONIC_LOAD -> MetricExplanationData(
             type = type,
             title = "Chronic Training Load (CTL)",
-            subtitle = "Long-Term 42-Day Aerobic Fitness Base",
+            subtitle = "42-day exponentially weighted reference",
             category = "Load Dynamics",
-            currentValue = "${chronicLoad.toInt()} TRIMP",
-            statusText = "42-Day Base Load",
+            currentValue = chronicLoad?.let { "${it.toInt()} AU" } ?: "--",
+            statusText = "42-day EWMA reference load",
             statusColor = ZenSoftSuccess,
-            overview = "CTL quantifies long-term aerobic fitness capacity built through 6 weeks of continuous training history.",
+            overview = "CTL is a modeled exponentially weighted summary of recorded session load, not a direct measurement of aerobic fitness.",
             scientificFormula = "CTL(t) = CTL(t-1) + (TRIMP(t) - CTL(t-1)) * (1 - exp(-1/42))",
-            targetRanges = listOf(
-                "0 - 30" to "Developing Aerobic Base",
-                "30 - 80" to "Solid Aerobic Engine",
-                "> 80" to "Elite Aerobic Capacity"
-            ),
-            recommendations = listOf(
-                "Consistently build CTL by 3-5 TRIMP units per week for safe long-term fitness growth."
-            )
+            targetRanges = emptyList(),
+            recommendations = emptyList()
         )
 
         MetricType.ML_PREDICTIVE_RISK -> MetricExplanationData(
             type = type,
-            title = "Neural Sequence ML Predictive Risk",
-            subtitle = "AI Overreaching & Injury Risk",
+            title = "Predictive risk estimate",
+            subtitle = "Unavailable without validated outcome labels",
             category = "Predictive Intelligence",
-            currentValue = String.format(Locale.US, "%.3f", mlRisk),
-            statusText = if (mlRisk > 0.6f) "High Overreaching Risk" else "Predictive ML Active",
-            statusColor = if (mlRisk > 0.6f) ZenSoftError else ZenSoftSuccess,
-            overview = "An on-device TensorFlow Lite neural network analyzes non-linear patterns in your HRV drift, sleep architecture, and TRIMP spikes to forecast injury probability.",
-            scientificFormula = "Multi-Layer Perceptron / LSTM sequence inference over 14-day derived feature vector.",
-            targetRanges = listOf(
-                "0.00 - 0.40" to "Low Predicted Risk — Safe training trajectory",
-                "0.40 - 0.70" to "Moderate Risk — Monitor recovery markers",
-                "> 0.70" to "High Overreaching Risk — Immediate workload reduction recommended"
-            ),
-            recommendations = listOf(
-                "If ML Risk > 0.60, reduce workout intensity for 48 hours."
-            )
+            currentValue = "--",
+            statusText = "Not validated",
+            statusColor = ZenSoftWarn,
+            overview = "No injury or overreaching probability is available. The former model output did not use an independently validated outcome target.",
+            scientificFormula = "No production prediction is enabled.",
+            targetRanges = emptyList(),
+            recommendations = emptyList()
         )
 
         MetricType.SUMMARY_STATS -> MetricExplanationData(
             type = type,
             title = "Cumulative Summary Statistics",
-            subtitle = "Aerobic Capacity & Training Volume",
+            subtitle = "Recorded volume and available estimates",
             category = "Overview",
-            currentValue = String.format(Locale.US, "VO2: %.1f | Vol: %.1f km", vo2, (latestSession?.distanceMeters ?: 0f)/1000f),
-            statusText = "Aggregated Metrics",
+            currentValue = "VO2: ${vo2?.let { String.format(Locale.US, "%.1f", it) } ?: "--"} | Vol: ${latestSession?.distanceMeters?.let { String.format(Locale.US, "%.1f km", it / 1000f) } ?: "--"}",
+            statusText = "Source-backed summary",
             statusColor = ZenSoftSuccess,
-            overview = "Summary of total recorded sessions, maximum oxygen consumption (VO2Max), and total distance accumulated.",
-            scientificFormula = "VO2Max estimated via Uth HR Ratio, FRIEND Efficiency, and ACSM metabolic equations.",
-            targetRanges = listOf(
-                "> 50.0" to "Excellent Aerobic Fitness (Top 10%)",
-                "40.0 - 50.0" to "Good Aerobic Fitness",
-                "< 40.0" to "Developing Aerobic Capacity"
-            ),
-            recommendations = listOf(
-                "Perform Zone 2 aerobic workouts twice a week to systematically increase VO2Max."
-            )
+            overview = "Summary of recorded session volume. VO₂max is shown only when an eligible, validated estimate is available.",
+            scientificFormula = "No field VO₂ estimator is currently eligible for production output.",
+            targetRanges = emptyList(),
+            recommendations = emptyList()
         )
 
         else -> MetricExplanationData(

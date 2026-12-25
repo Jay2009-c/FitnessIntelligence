@@ -124,6 +124,7 @@ private class FeatureScaler(
     }
 }
 
+@Deprecated("Legacy M1-M6 runner retained for comparison only; not used by the production runtime.")
 class EnsembleInferenceEngine(private val context: Context) : AutoCloseable {
 
     private companion object {

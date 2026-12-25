@@ -1,6 +1,5 @@
 package com.jay.fitnessanalyzer.presentation.dashboard.components
 
-import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -12,7 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Adjust
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
@@ -26,10 +24,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fitnessanalyzer.domain.model.AnomalySignal
@@ -99,7 +95,7 @@ fun PhysiologicalStatusHeader(
                 }
 
                 Box(modifier = Modifier.clickable { onMetricClick?.invoke(MetricType.READINESS_SCORE) }) {
-                    ReadinessGauge(trends.readinessScore, trends.intelligence.mlRiskScore, isDark)
+                    Text("No validated readiness estimate", style = MaterialTheme.typography.labelMedium)
                 }
             }
 
@@ -151,56 +147,7 @@ fun PhysiologicalStatusHeader(
                     confidence = trends.confidence,
                     modifier = Modifier.weight(1f).clickable { onMetricClick?.invoke(MetricType.READINESS_SCORE) }
                 )
-                MLPredictorBadge(
-                    riskScore = trends.intelligence.mlRiskScore,
-                    confidence = trends.confidence,
-                    modifier = Modifier.weight(1f).clickable { onMetricClick?.invoke(MetricType.ML_PREDICTIVE_RISK) }
-                )
             }
-        }
-    }
-}
-
-@Composable
-fun ReadinessGauge(score: Int, mlRiskScore: Float, isDark: Boolean) {
-    val gaugeColor = when {
-        mlRiskScore > 0.7f -> ZenSoftError
-        score >= 80 -> ZenSoftSuccess
-        score >= 50 -> ZenSoftWarn
-        else -> ZenSoftError
-    }
-
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(90.dp)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawArc(
-                color = gaugeColor.copy(alpha = 0.2f),
-                startAngle = 135f,
-                sweepAngle = 270f,
-                useCenter = false,
-                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = gaugeColor,
-                startAngle = 135f,
-                sweepAngle = 270f * (score / 100f),
-                useCenter = false,
-                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
-            )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "$score%",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Black,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "READINESS",
-                style = MaterialTheme.typography.labelSmall,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
@@ -310,56 +257,11 @@ fun RecoveryTimeline(hours: Float, onClick: (() -> Unit)? = null) {
 }
 
 @Composable
-fun MLPredictorBadge(riskScore: Float, confidence: DataConfidence, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val isActive = confidence != DataConfidence.LOW
-    val color = if (isActive) {
-        when {
-            riskScore > 0.7f -> ZenSoftError
-            riskScore > 0.4f -> ZenSoftWarn
-            else -> ZenSoftSuccess
-        }
-    } else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-
-    Surface(
-        color = color.copy(alpha = 0.15f),
-        shape = CircleShape,
-        border = BorderStroke(1.dp, color.copy(alpha = 0.25f)),
-        onClick = {
-            if (isActive) performModelHaptic(context, riskScore)
-        },
-        modifier = modifier
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(14.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = if (isActive) "Predictive ML Active" else "ML Calibrating",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = color,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 fun ConfidenceBadge(confidence: DataConfidence, modifier: Modifier = Modifier) {
     val (label, color) = when (confidence) {
-        DataConfidence.HIGH -> "High Data Fidelity" to ZenSoftSuccess
-        DataConfidence.MEDIUM -> "Moderate Confidence" to ZenSoftWarn
-        DataConfidence.LOW -> "Calibrating Metrics" to ZenStone
+        DataConfidence.HIGH -> "Longer history" to ZenSoftSuccess
+        DataConfidence.MEDIUM -> "Developing history" to ZenSoftWarn
+        DataConfidence.LOW -> "Short history" to ZenStone
     }
 
     Surface(
@@ -424,26 +326,5 @@ fun stateColor(state: TrainingState): Color {
         TrainingState.RECOVERING -> ZenSage
         TrainingState.FRESH -> Color(0xFF9FD2B2)
         TrainingState.MAINTAINING -> ZenMoss
-    }
-}
-
-fun performModelHaptic(context: Context, riskScore: Float) {
-    val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator ?: return
-    if (!vibrator.hasVibrator()) return
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-        val effect = if (riskScore > 0.6f) {
-            android.os.VibrationEffect.createWaveform(longArrayOf(0, 80, 50, 80), -1)
-        } else {
-            android.os.VibrationEffect.createOneShot(40, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
-        }
-        vibrator.vibrate(effect)
-    }
-}
-
-@Preview(name = "Readiness Gauge Light")
-@Composable
-private fun ReadinessGaugeLightPreview() {
-    FitnessIntelligenceTheme(darkTheme = false) {
-        ReadinessGauge(score = 85, mlRiskScore = 0.1f, isDark = false)
     }
 }

@@ -6,6 +6,6 @@ data class UserProfile(
     val heightCm: Float? = null,
     val isMale: Boolean? = null
 ) {
-    val gender: Gender
-        get() = if (isMale == false) Gender.FEMALE else Gender.MALE
+    val gender: Gender?
+        get() = when (isMale) { true -> Gender.MALE; false -> Gender.FEMALE; null -> null }
 }

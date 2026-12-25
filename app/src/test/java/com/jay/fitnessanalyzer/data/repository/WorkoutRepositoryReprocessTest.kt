@@ -122,7 +122,7 @@ class WorkoutRepositoryReprocessTest {
     }
 
     @Test
-    fun userPreferences_detectsReprocessRequiredOnAlgorithmVersionOrProfileChange() {
+    fun userPreferences_doesNotTreatProfileEditsAsHistoricalDataChanges() {
         // Initial state with profile saved
         userPreferences.saveUserProfile(UserProfile(age = 30, weightKg = 70f, heightCm = 175f, isMale = true))
         assertTrue(userPreferences.isReprocessRequired(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION))
@@ -134,13 +134,13 @@ class WorkoutRepositoryReprocessTest {
         // Higher algorithm version requires reprocessing
         assertTrue(userPreferences.isReprocessRequired(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION + 1))
 
-        // Profile change requires reprocessing
+        // Profile changes are event-time inputs for future imports, not a reason to rewrite history.
         userPreferences.saveUserProfile(UserProfile(age = 31, weightKg = 72f, heightCm = 175f, isMale = true))
-        assertTrue(userPreferences.isReprocessRequired(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION))
+        assertFalse(userPreferences.isReprocessRequired(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION))
     }
 
     @Test
-    fun reprocessAndSaveAllWorkouts_recalculatesAndPersistsMetricsToDao() = runBlocking {
+    fun reprocessAndSaveAllWorkouts_preservesHistoricalProfileAndClearsUnsupportedScores() = runBlocking {
         userPreferences.saveUserProfile(UserProfile(age = 30, weightKg = 70f, heightCm = 175f, isMale = true))
 
         val start = 1_700_000_000_000L
@@ -227,11 +227,13 @@ class WorkoutRepositoryReprocessTest {
         assertEquals(1, reprocessedWorkouts.size)
         val updated = reprocessedWorkouts.first()
 
-        // Verify updated user demographics and calculated TRIMP / readiness scores stored in DB
-        assertEquals(30, updated.age)
-        assertEquals(70f, updated.weightKg)
-        assertTrue("TRIMP score must be calculated and saved", (updated.trimpScore ?: 0f) > 0f)
-        assertTrue("Readiness score must be calculated and saved", (updated.readinessScore ?: 0f) > 0f)
+        // Event-time profile data remains untouched and unsupported scores are removed.
+        assertEquals(20, updated.age)
+        assertEquals(60f, updated.weightKg)
+        assertEquals(190, updated.estimatedMaxHeartRate)
+        assertEquals(null, updated.estimatedVo2Max)
+        assertEquals(null, updated.estimatedRecoveryHours)
+        assertEquals(null, updated.readinessScore)
         assertFalse(userPreferences.isReprocessRequired(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION))
     }
 }

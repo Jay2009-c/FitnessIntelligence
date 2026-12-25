@@ -174,13 +174,6 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                                 }
                             }
                             is DashboardState.Success -> {
-                                val hapticTrigger = current.trends?.intelligence?.mlRiskScore ?: 0f
-                                LaunchedEffect(hapticTrigger) {
-                                    if (hapticTrigger > 0.6f) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                }
-
                                 if (current.sessions.isEmpty()) {
                                     EmptyState(
                                         onSync = { viewModel.triggerLocalSyncPipeline() },
@@ -192,17 +185,6 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                                     val latestSession = remember(current.sessions) { current.sessions.lastOrNull() }
                                     val weekGroups = remember(uniqueSessions) { groupWorkoutsByWeek(uniqueSessions) }
                                     var selectedWeekIndex by remember(weekGroups) { mutableIntStateOf(0) }
-
-                                    val displayVo2 = remember(current.sessions, trends) {
-                                        if (trends?.vo2Max != null && trends.vo2Max > 0) trends.vo2Max.toDouble()
-                                        else current.sessions.mapNotNull { it.estimatedVo2Max }.average().takeIf { !it.isNaN() } ?: 0.0
-                                    }
-                                    val moveScore = remember(displayVo2) { ((displayVo2 / 60f).coerceIn(0.0, 1.0) * 100).toInt() }
-                                    val mindScore = remember(trends) { (trends?.readinessScore ?: 65).coerceIn(0, 100) }
-                                    val nourishScore = remember(latestSession) {
-                                        latestSession?.sleepHours?.let { hours -> ((hours / 8.0).coerceIn(0.0, 1.0) * 100).toInt() } ?: 68
-                                    }
-                                    val holisticScore = remember(moveScore, mindScore, nourishScore) { (moveScore + mindScore + nourishScore) / 3 }
 
                                     val todayFocus = remember(trends) {
                                         when (trends?.intelligence?.currentState) {
@@ -229,16 +211,6 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                                                             sleepHours = latestSession?.sleepHours?.toDouble(),
                                                             isDark = isDarkMode,
                                                             onClick = { selectedExplanationMetric = MetricType.DAILY_FOCUS }
-                                                        )
-                                                    }
-                                                    item(contentType = "HolisticScore") {
-                                                        HolisticScoreCard(
-                                                            holisticScore = holisticScore,
-                                                            moveScore = moveScore,
-                                                            mindScore = mindScore,
-                                                            nourishScore = nourishScore,
-                                                            isDark = isDarkMode,
-                                                            onClick = { selectedExplanationMetric = MetricType.HOLISTIC_SCORE }
                                                         )
                                                     }
                                                     item(contentType = "TodayFlow") {
@@ -461,7 +433,7 @@ fun FlowItem(title: String, duration: String, isDark: Boolean) {
 @Composable
 fun SummaryHeader(
     sessions: List<WorkoutSession>,
-    calculatedVo2Max: Float,
+    calculatedVo2Max: Float?,
     isDark: Boolean,
     onClick: (() -> Unit)? = null
 ) {
@@ -485,7 +457,7 @@ fun SummaryHeader(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                SummaryStatItem("VO2 MAX", String.format(Locale.US, "%.1f", calculatedVo2Max), isDark)
+                SummaryStatItem("VO2 MAX", calculatedVo2Max?.let { String.format(Locale.US, "%.1f", it) } ?: "--", isDark)
                 SummaryStatItem("SESSIONS", "${sessions.size}", isDark)
                 SummaryStatItem("TOTAL DISTANCE", String.format(Locale.US, "%.1f km", totalVolumeKm), isDark)
             }
@@ -565,7 +537,7 @@ fun WorkoutDetailSheet(
                         Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            "ML-Augmented Analysis Active",
+                            "Analysis from available workout observations",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
@@ -592,7 +564,7 @@ fun WorkoutDetailSheet(
                 }
 
                 Text(
-                    "Physiological Model Comparison",
+                    "Metric evidence",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -604,17 +576,12 @@ fun WorkoutDetailSheet(
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f))
                 ) {
                     Column(Modifier.padding(20.dp)) {
-                        ModelCompareRow("Uth HR Ratio Method", String.format(Locale.US, "%.1f", session.uthVo2Max ?: 0f), isDark = isDark)
-                        ModelCompareRow("FRIEND Efficiency Model", String.format(Locale.US, "%.1f", session.friendVo2Max ?: 0f), isDark = isDark)
-                        ModelCompareRow("Cooper 12-min Volume", String.format(Locale.US, "%.1f", session.cooperVo2Max ?: 0f), isDark = isDark)
-                        ModelCompareRow("ACSM Metabolic Equation", String.format(Locale.US, "%.1f", session.acsmVo2Max ?: 0f), isDark = isDark)
-                        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-                        ModelCompareRow("Lucia TRIMP (Threshold)", String.format(Locale.US, "%.1f", session.luciaTrimp ?: 0f), isDark = isDark)
-                        ModelCompareRow("Banister TRIMP (Exponential)", String.format(Locale.US, "%.1f", session.banisterTrimp ?: 0f), isDark = isDark)
-                        ModelCompareRow("Edwards TRIMP (Linear Zone)", String.format(Locale.US, "%.1f", session.edwardsTrimp ?: 0f), isDark = isDark)
-                        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-                        ModelCompareRow("Estimated RPE (Automatic)", String.format(Locale.US, "%.1f", session.estimatedRpe ?: 0f), isDark = isDark)
-                        ModelCompareRow("Efficiency Factor", String.format(Locale.US, "%.3f", session.efficiencyFactor ?: 0f), isDark = isDark)
+                        val vo2 = session.estimatedVo2Max?.takeIf { it.isFinite() && it > 0f }
+                        val banister = session.banisterTrimp?.takeIf { it.isFinite() && it > 0f }
+                        val efficiency = session.efficiencyFactor?.takeIf { it.isFinite() && it > 0f }
+                        ModelCompareRow("VO₂ max field estimate", vo2?.let { String.format(Locale.US, "%.1f ml/kg/min", it) } ?: "Unavailable: no eligible validated protocol", isDark = isDark)
+                        ModelCompareRow("Banister TRIMP", banister?.let { String.format(Locale.US, "%.1f AU", it) } ?: "Unavailable: required HR parameters missing", isDark = isDark)
+                        ModelCompareRow("Efficiency factor", efficiency?.let { String.format(Locale.US, "%.3f", it) } ?: "Unavailable: insufficient matched pace and HR data", isDark = isDark)
                     }
                 }
 
@@ -634,9 +601,9 @@ fun WorkoutDetailSheet(
                     Column(Modifier.padding(20.dp)) {
                         val distKm = (session.distanceMeters ?: 0f) / 1000f
                         DetailRow("Total Distance", if (distKm > 0f) String.format(Locale.US, "%.2f km", distKm) else "--", isDark = isDark)
-                        DetailRow("Mechanical Load", String.format(Locale.US, "%.1f", session.mechanicalLoad ?: 0f), isDark = isDark)
-                        DetailRow("Locomotion Stress", String.format(Locale.US, "%.1f", session.locomotionStress ?: 0f), isDark = isDark)
-                        DetailRow("Mechanical Density", String.format(Locale.US, "%.1f", session.mechanicalDensity ?: 0f), isDark = isDark)
+                        DetailRow("Mechanical load proxy", session.mechanicalLoad?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable", isDark = isDark)
+                        DetailRow("Movement volume proxy", session.locomotionStress?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable", isDark = isDark)
+                        DetailRow("Load density proxy", session.mechanicalDensity?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable", isDark = isDark)
                         DetailRow("Average Power Output", if (session.averagePowerWatts != null) "${session.averagePowerWatts.toInt()} W" else "--", isDark = isDark)
                         DetailRow("Max Power Output", if (session.maxPowerWatts != null) "${session.maxPowerWatts.toInt()} W" else "--", isDark = isDark)
                     }
@@ -661,17 +628,17 @@ fun WorkoutDetailSheet(
                         DetailRow("Peak Heart Rate", "${session.peakHeartRate ?: "--"} bpm", isDark = isDark)
                         DetailRow(rhrLabel, "${session.restingHeartRate ?: "--"} bpm", isDark = isDark)
                         DetailRow("HR Recovery (1m drop)", "${session.heartRateRecovery ?: "--"} bpm", isDark = isDark)
-                        DetailRow("Aerobic Decoupling", "${String.format(Locale.US, "%.1f%%", session.heartRateDriftPercent ?: 0f)} (${session.heartRateDriftSeverity ?: "--"})", isDark = isDark)
+                        DetailRow("Aerobic decoupling", session.heartRateDriftPercent?.let { "${String.format(Locale.US, "%.1f%%", it)} (${session.heartRateDriftSeverity ?: "--"})" } ?: "Unavailable", isDark = isDark)
                         DetailRow("Total Calories Burned", "${session.caloriesKcal?.toInt() ?: "--"} kcal", isDark = isDark)
                         DetailRow("Elevation Gained", String.format(Locale.US, "%.1f m", session.elevationGainedMeters ?: 0f), isDark = isDark)
                         DetailRow("Recovery Duration", "${session.estimatedRecoveryHours ?: "--"} hours", isDark = isDark)
-                        DetailRow("Readiness Score", "${session.readinessScore?.toInt() ?: 0}/100", isDark = isDark)
+                        DetailRow("Readiness Score", session.readinessScore?.toInt()?.let { "$it/100" } ?: "Unavailable", isDark = isDark)
                     }
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
-                    "Metabolic Fueling (Estimated)",
+                    "Substrate oxidation",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -688,7 +655,11 @@ fun WorkoutDetailSheet(
                         DetailRow("Fat Burn Efficiency", "${session.metabolicEfficiency?.toInt() ?: "--"} %", isDark = isDark)
 
                         Spacer(Modifier.height(12.dp))
-                        FuelingBar(session.metabolicEfficiency ?: 0f)
+                        Text(
+                            "Substrate oxidation is not measured by this app. Values are shown only when a validated source is available.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
 

@@ -1,8 +1,8 @@
 package com.jay.fitnessanalyzer.domain.model
 
 data class TrainingTrends(
-    val readinessScore: Int,   // 0-100%
-    val vo2Max: Float,
+    val readinessScore: Int?,
+    val vo2Max: Float?,
     val loadMetrics: LoadMetrics,
     val fitnessMetrics: FitnessMetrics,
     val insights: List<TrainingInsight>,
@@ -76,7 +76,6 @@ data class LoadMetrics(
     val acwr: Float,           // Acute:Chronic Workload Ratio
     val monotony: Float,
     val strain: Float,
-    val recoveryDebt: Float
 )
 
 data class FitnessMetrics(

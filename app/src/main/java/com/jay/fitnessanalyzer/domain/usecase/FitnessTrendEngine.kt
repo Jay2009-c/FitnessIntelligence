@@ -6,9 +6,8 @@ import com.jay.fitnessanalyzer.domain.model.FitnessMetrics
 import com.jay.fitnessanalyzer.domain.model.LoadMetrics
 import com.jay.fitnessanalyzer.domain.model.WorkoutSession
 import com.jay.fitnessanalyzer.domain.model.WorkoutType
+import com.jay.fitnessanalyzer.domain.physiology.load.LoadStateCalculator
 import java.util.concurrent.TimeUnit
-import kotlin.math.exp
-import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -33,90 +32,29 @@ class FitnessTrendEngine {
             TrainingDataUtils.toLocalEpochDay(validSessions.last().startTimeMillis)
         )
 
-        val sessionsByDay = validSessions.groupBy {
-            TrainingDataUtils.toLocalEpochDay(it.startTimeMillis)
+        val daily = validSessions.groupBy { TrainingDataUtils.toLocalEpochDay(it.startTimeMillis) }
+            .mapValues { (_, rows) -> rows.sumOf { (it.banisterTrimp ?: it.trimpScore ?: 0f).toDouble() } }
+            .toMutableMap()
+        for (day in firstDay..today) daily.putIfAbsent(day, 0.0)
+        val states = LoadStateCalculator.calculate(daily)
+        val ctlHistory = ArrayDeque<Float>(14)
+        return states.map { state ->
+            val ctl = state.ctl42.toFloat()
+            if (ctlHistory.size == 14) ctlHistory.removeFirst()
+            ctlHistory.addLast(ctl)
+            val recent = (maxOf(firstDay, state.day - 6)..state.day).map { daily[it] ?: 0.0 }
+            val mean = recent.average()
+            val sd = sqrt(recent.map { (it - mean) * (it - mean) }.average())
+            val monotony = if (mean > 0.0 && sd > 0.0) (mean / sd).toFloat().coerceAtMost(5f) else 0f
+            val fitness = FitnessMetrics(ctl, state.ctl28.toFloat(), state.atl7.toFloat(), state.tsb.toFloat(), calculateIndexedSlope(ctlHistory.toList()))
+            // Keep the historical ACWR plot stable during cold start, but treat this as a
+            // damped visualization only; it is not a safety or injury-risk threshold.
+            val maturity = ((state.day - firstDay + 1L) / 21.0).coerceIn(0.0, 1.0)
+            val acwr = if (state.ctl28 > 0.0) (state.atl7 / state.ctl28 * maturity).toFloat() else 0f
+            val load = LoadMetrics(state.atl7.toFloat(), ctl, acwr,
+                monotony, (recent.sum() * monotony).toFloat())
+            DailyFitnessSnapshot(state.day, TrainingDataUtils.localDayStartMillis(state.day), state.dailyLoad.toFloat(), fitness, load)
         }
-
-        var ctl42 = 0f
-        var ctl28 = 0f
-        var atl = 0f
-        var recoveryDebt = 0f
-
-        val ctl42History = ArrayDeque<Float>(14)
-        val ctl28History = ArrayDeque<Float>(8)
-        val dailyLoad7d = ArrayDeque<Double>(7)
-        val snapshots = ArrayList<DailyFitnessSnapshot>((today - firstDay + 1).toInt().coerceAtLeast(1))
-
-        val baseRecoveryCapacity = 40f
-
-        for (day in firstDay..today) {
-            val daySessions = sessionsByDay[day].orEmpty()
-            val dailyLoad = daySessions.sumOf { (it.trimpScore ?: 0f).toDouble() }
-                .toFloat()
-                .coerceIn(0f, 600f)
-
-            ctl42 += (dailyLoad - ctl42) / 42f
-            ctl28 += (dailyLoad - ctl28) / 28f
-            atl += (dailyLoad - atl) / 7f
-
-            if (ctl42History.size == 14) ctl42History.removeFirst()
-            ctl42History.addLast(ctl42)
-
-            // Uncoupled ACWR: compare ATL against 7-day lagged CTL28 once available,
-            // with smooth cold-start maturity damping over the first 21 days.
-            val laggedCtl28 = if (ctl28History.size >= 7) ctl28History.first() else ctl28
-            if (ctl28History.size == 7) ctl28History.removeFirst()
-            ctl28History.addLast(ctl28)
-
-            val daysElapsed = (day - firstDay + 1).toFloat()
-            val maturity = (daysElapsed / 21f).coerceIn(0f, 1f)
-            val acwr = when {
-                atl <= 0.1f && laggedCtl28 <= 0.1f -> 0f
-                laggedCtl28 <= 1f -> (1f + ((atl / 15f) - 1f) * maturity).coerceIn(0f, 3f)
-                else -> (1f + ((atl / laggedCtl28) - 1f) * maturity).coerceIn(0f, 5f)
-            }
-
-            if (dailyLoad7d.size == 7) dailyLoad7d.removeFirst()
-            dailyLoad7d.addLast(dailyLoad.toDouble())
-
-            val monotony = computeMonotony(dailyLoad7d)
-            val strain = dailyLoad7d.sum().toFloat() * monotony
-
-            // Continuous daily exponential recovery debt clearance scaled by current fitness
-            val fitnessMultiplier = (ctl42 / 20f).coerceIn(0.5f, 2.5f)
-            val recoveryCapacityPerDay = baseRecoveryCapacity * fitnessMultiplier
-            recoveryDebt = max(0f, (recoveryDebt * exp(-0.15f)) - recoveryCapacityPerDay + dailyLoad)
-
-            val tsb = ctl42 - atl
-            val ctlSlope = calculateIndexedSlope(ctl42History.toList())
-
-            val fitness = FitnessMetrics(
-                ctl = ctl42,
-                ctl28 = ctl28,
-                atl = atl,
-                tsb = tsb,
-                ctlSlope = ctlSlope
-            )
-            val load = LoadMetrics(
-                acuteLoad = atl,
-                chronicLoad = ctl42,
-                acwr = acwr,
-                monotony = monotony,
-                strain = strain,
-                recoveryDebt = recoveryDebt
-            )
-            snapshots.add(
-                DailyFitnessSnapshot(
-                    epochDay = day,
-                    dayStartMillis = TrainingDataUtils.localDayStartMillis(day),
-                    dailyTrimp = dailyLoad,
-                    fitness = fitness,
-                    load = load
-                )
-            )
-        }
-
-        return snapshots
     }
 
     fun calculateFitnessMetrics(
@@ -141,28 +79,8 @@ class FitnessTrendEngine {
                 (it.estimatedVo2Max ?: 0f) > 0f
         }.sortedByDescending { it.startTimeMillis }
 
-        if (highQualitySessions.isEmpty()) return 0f
-
-        val latestSession = highQualitySessions.first()
-        val latestVo2 = latestSession.estimatedVo2Max ?: 0f
-        val daysSinceLatest = (atTimestamp - latestSession.startTimeMillis)
-            .coerceAtLeast(0L)
-            .toFloat() / TimeUnit.DAYS.toMillis(1)
-
-        return if (daysSinceLatest > 7f) {
-            val weeksOfRest = (daysSinceLatest - 7f) / 7f
-            val recentWindowStart = atTimestamp - TimeUnit.DAYS.toMillis(14)
-            val recentActivityFactor = sessions.count {
-                TrainingDataUtils.isActualWorkout(it) &&
-                    it.startTimeMillis in recentWindowStart..atTimestamp
-            }
-            val baseDecay = 0.985f
-            val adjustedDecay = if (recentActivityFactor >= 4) 0.995f else baseDecay
-
-            (latestVo2 * adjustedDecay.toDouble().pow(weeksOfRest.toDouble())).toFloat()
-        } else {
-            latestVo2
-        }
+        // Return the latest eligible estimate unchanged. No unvalidated detraining decay.
+        return highQualitySessions.firstOrNull()?.estimatedVo2Max ?: 0f
     }
 
     fun calculateEfficiencyTrend(sessions: List<WorkoutSession>): List<EfficiencyPoint> {
@@ -237,14 +155,6 @@ class FitnessTrendEngine {
         val todayLoad = dailySums[targetDay] ?: 0f
         if (todayLoad <= 0f) return 0f
         return ((todayLoad - priorMean) / priorMean.coerceAtLeast(10f)).coerceIn(-1f, 5f)
-    }
-
-    private fun computeMonotony(loads: Collection<Double>): Float {
-        if (loads.none { it > 0.0 }) return 0f
-        val mean = loads.average()
-        val rawStdDev = sqrt(loads.asSequence().map { (it - mean) * (it - mean) }.average())
-        val boundedStdDev = max(rawStdDev, max(mean * 0.15, 1.0))
-        return (mean / boundedStdDev).toFloat().coerceIn(0f, 5f)
     }
 
     private fun calculateIndexedSlope(values: List<Float>): Float {
