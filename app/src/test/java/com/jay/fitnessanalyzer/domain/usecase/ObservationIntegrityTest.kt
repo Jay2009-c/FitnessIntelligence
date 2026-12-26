@@ -1,18 +1,18 @@
-package com.jay.fitnessanalyzer.domain.usecase
+package com.jay.fitnessanctuary.domain.usecase
 
-import com.jay.fitnessanalyzer.domain.model.HeartRateSample
-import com.jay.fitnessanalyzer.domain.model.observation.MeasurementProvenance
-import com.jay.fitnessanalyzer.domain.model.observation.ObservationMetric
-import com.jay.fitnessanalyzer.domain.model.observation.PhysiologicalObservation
-import com.jay.fitnessanalyzer.domain.physiology.hr.HeartRateFeatureCalculator
-import com.jay.fitnessanalyzer.domain.physiology.load.DailyObservationStatus
-import com.jay.fitnessanalyzer.domain.physiology.load.LoadStateCalculator
-import com.jay.fitnessanalyzer.domain.physiology.load.StatusAwareDailyLoad
-import com.jay.fitnessanalyzer.domain.personalization.PersonalBaselineEstimator
-import com.jay.fitnessanalyzer.domain.model.metric.PersonalBaselineSnapshot
-import com.jay.fitnessanalyzer.domain.model.WorkoutSession
-import com.jay.fitnessanalyzer.domain.model.WorkoutType
-import com.jay.fitnessanalyzer.domain.quality.SyncPermissionPolicy
+import com.jay.fitnessanctuary.domain.model.HeartRateSample
+import com.jay.fitnessanctuary.domain.model.observation.MeasurementProvenance
+import com.jay.fitnessanctuary.domain.model.observation.ObservationMetric
+import com.jay.fitnessanctuary.domain.model.observation.PhysiologicalObservation
+import com.jay.fitnessanctuary.domain.physiology.hr.HeartRateFeatureCalculator
+import com.jay.fitnessanctuary.domain.physiology.load.DailyObservationStatus
+import com.jay.fitnessanctuary.domain.physiology.load.LoadStateCalculator
+import com.jay.fitnessanctuary.domain.physiology.load.StatusAwareDailyLoad
+import com.jay.fitnessanctuary.domain.personalization.PersonalBaselineEstimator
+import com.jay.fitnessanctuary.domain.model.metric.PersonalBaselineSnapshot
+import com.jay.fitnessanctuary.domain.model.WorkoutSession
+import com.jay.fitnessanctuary.domain.model.WorkoutType
+import com.jay.fitnessanctuary.domain.quality.SyncPermissionPolicy
 import org.junit.Assert.*
 import org.junit.Test
 

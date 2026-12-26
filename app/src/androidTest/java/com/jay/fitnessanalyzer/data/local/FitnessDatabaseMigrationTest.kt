@@ -1,4 +1,4 @@
-package com.jay.fitnessanalyzer.data.local
+package com.jay.fitnessanctuary.data.local
 
 import androidx.room.testing.MigrationTestHelper
 import androidx.room.Room

@@ -2641,9 +2641,9 @@
 /app/build/reports/tests/testDebugUnitTest/index.html
 /app/build/test-results/testDebugUnitTest/binary/output-events.bin
 /app/build/test-results/testDebugUnitTest/binary/results-generic.bin
-/app/build/test-results/testDebugUnitTest/TEST-com.jay.fitnessanalyzer.data.repository.WorkoutHeartRateProcessorTest.xml
-/app/build/test-results/testDebugUnitTest/TEST-com.jay.fitnessanalyzer.data.repository.WorkoutRepositoryReprocessTest.xml
-/app/build/test-results/testDebugUnitTest/TEST-com.jay.fitnessanalyzer.domain.usecase.DomainFormulasTest.xml
+/app/build/test-results/testDebugUnitTest/TEST-com.jay.fitnessanctuary.data.repository.WorkoutHeartRateProcessorTest.xml
+/app/build/test-results/testDebugUnitTest/TEST-com.jay.fitnessanctuary.data.repository.WorkoutRepositoryReprocessTest.xml
+/app/build/test-results/testDebugUnitTest/TEST-com.jay.fitnessanctuary.domain.usecase.DomainFormulasTest.xml
 /app/build/tmp/kapt3/incApCache/debug/ap-classpath-entries.bin
 /app/build/tmp/kapt3/incApCache/debug/apt-cache.bin
 /app/build/tmp/kapt3/incApCache/debug/classpath-entries.bin
@@ -3262,3 +3262,4 @@
 /.gradle/
 /app/build/
 /build/
+/FitnessAnalyzer_Master2_Physiological_Architecture_Refactor.md

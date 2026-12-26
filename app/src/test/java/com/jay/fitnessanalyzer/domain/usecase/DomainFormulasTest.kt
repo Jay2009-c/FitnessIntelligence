@@ -1,15 +1,15 @@
-package com.jay.fitnessanalyzer.domain.usecase
+package com.jay.fitnessanctuary.domain.usecase
 
-import com.jay.fitnessanalyzer.domain.model.DataConfidence
-import com.jay.fitnessanalyzer.domain.model.FitnessMetrics
-import com.jay.fitnessanalyzer.domain.model.HeartRateSample
-import com.jay.fitnessanalyzer.domain.model.LoadMetrics
-import com.jay.fitnessanalyzer.domain.model.M4_RiskDay
-import com.jay.fitnessanalyzer.domain.model.PaceSample
-import com.jay.fitnessanalyzer.domain.model.PlannedWorkout
-import com.jay.fitnessanalyzer.domain.model.WorkoutSession
-import com.jay.fitnessanalyzer.domain.model.WorkoutType
-import com.jay.fitnessanalyzer.domain.physiology.load.BanisterTrimpCalculator
+import com.jay.fitnessanctuary.domain.model.DataConfidence
+import com.jay.fitnessanctuary.domain.model.FitnessMetrics
+import com.jay.fitnessanctuary.domain.model.HeartRateSample
+import com.jay.fitnessanctuary.domain.model.LoadMetrics
+import com.jay.fitnessanctuary.domain.model.M4_RiskDay
+import com.jay.fitnessanctuary.domain.model.PaceSample
+import com.jay.fitnessanctuary.domain.model.PlannedWorkout
+import com.jay.fitnessanctuary.domain.model.WorkoutSession
+import com.jay.fitnessanctuary.domain.model.WorkoutType
+import com.jay.fitnessanctuary.domain.physiology.load.BanisterTrimpCalculator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

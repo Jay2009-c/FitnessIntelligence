@@ -1,6 +1,6 @@
-package com.jay.fitnessanalyzer.data.repository
+package com.jay.fitnessanctuary.data.repository
 
-import com.jay.fitnessanalyzer.domain.model.HeartRateSample
+import com.jay.fitnessanctuary.domain.model.HeartRateSample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

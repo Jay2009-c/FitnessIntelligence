@@ -15,11 +15,11 @@ kotlin {
 }
 
 android {
-    namespace = "com.jay.fitnessanalyzer"
+    namespace = "com.jay.fitnessanctuary"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.jay.fitnessanalyzer"
+        applicationId = "com.jay.fitnessanctuary"
         minSdk = 26
         targetSdk = 37
         versionCode = 3
