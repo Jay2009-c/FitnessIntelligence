@@ -6,8 +6,11 @@ import com.jay.fitnessanalyzer.data.local.UserPreferences
 import com.jay.fitnessanalyzer.data.local.WorkoutDao
 import com.jay.fitnessanalyzer.data.local.toDomain
 import com.jay.fitnessanalyzer.data.repository.WorkoutRepositoryImpl
+import com.jay.fitnessanalyzer.data.repository.FitnessAnalysisRepository
 import com.jay.fitnessanalyzer.domain.model.TrainingTrends
 import com.jay.fitnessanalyzer.domain.model.UserProfile
+import com.jay.fitnessanalyzer.domain.model.HeartRateReference
+import com.jay.fitnessanalyzer.domain.model.observation.MeasurementProvenance
 import com.jay.fitnessanalyzer.domain.usecase.AnalyzeTrainingTrendsUseCase
 import com.jay.fitnessanalyzer.domain.usecase.CalculateAdvancedMetricsUseCase
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +23,7 @@ class DashboardViewModel(
     private val calculateUseCase: CalculateAdvancedMetricsUseCase,
     private val analyzeTrendsUseCase: AnalyzeTrainingTrendsUseCase,
     private val userPreferences: UserPreferences
+    , private val analysisRepository: FitnessAnalysisRepository
 ) : ViewModel() {
 
     private var cachedSessionsHash: Int? = null
@@ -49,7 +53,7 @@ class DashboardViewModel(
             cachedTrends!!
         } else {
             val analyzedList = calculateUseCase.execute(domainSessions)
-            val newTrends = analyzeTrendsUseCase.execute(analyzedList)
+            val newTrends = analyzeTrendsUseCase.executeFromPersisted(analyzedList, analysisRepository.dailyStates())
             cachedSessionsHash = currentHash
             cachedTrends = newTrends
             cachedAnalyzedSessions = analyzedList
@@ -73,6 +77,8 @@ class DashboardViewModel(
                     repository.reprocessAndSaveAllWorkouts(force = true)
                 }
                 repository.runLocalHealthConnectSync()
+                cachedSessionsHash = null
+                cachedTrends = null
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
@@ -88,4 +94,25 @@ class DashboardViewModel(
     }
 
     fun getUserProfile(): UserProfile = userPreferences.getUserProfile()
+
+    fun saveVerifiedHeartRateReference(resting: Double, maximum: Double) {
+        val profile = userPreferences.getUserProfile()
+        val gender = profile.isMale ?: return
+        if ((profile.age ?: 0) < 18 || resting <= 0 || maximum <= resting) return
+        viewModelScope.launch(Dispatchers.IO) {
+            analysisRepository.save(HeartRateReference("local-profile", resting, maximum,
+                MeasurementProvenance.USER_ENTERED, MeasurementProvenance.USER_ENTERED,
+                System.currentTimeMillis(), true, if (gender) "adult_conventional_banister_male" else "adult_conventional_banister_female"))
+            cachedSessionsHash = null
+            cachedTrends = null
+        }
+    }
+
+    fun saveSessionRpe(sessionId: String, rpeCr10: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.recordSessionRpe(sessionId, rpeCr10)
+            cachedSessionsHash = null
+            cachedTrends = null
+        }
+    }
 }

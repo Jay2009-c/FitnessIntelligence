@@ -3,6 +3,7 @@ package com.jay.fitnessanalyzer.domain.personalization
 import com.jay.fitnessanalyzer.domain.model.metric.PersonalBaselineSnapshot
 import com.jay.fitnessanalyzer.domain.model.observation.PhysiologicalObservation
 import com.jay.fitnessanalyzer.domain.model.observation.ObservationMetric
+import com.jay.fitnessanalyzer.domain.model.observation.MeasurementProvenance
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -20,13 +21,14 @@ class PersonalBaselineEstimator {
                 observation.metric == runCatching { ObservationMetric.valueOf(metricKey) }.getOrNull() &&
                 observation.modalityKey == modalityKey &&
                 observation.startTimeMillis in cutoff..asOfTimestampMillis &&
-                !observation.isEstimatedBySource && observation.value.toDouble().isFinite()
-        }.sortedBy { it.startTimeMillis }
+                !observation.isEstimatedBySource && observation.value.toDouble().isFinite() &&
+                observation.provenance in setOf(MeasurementProvenance.DIRECT_HEALTH_CONNECT, MeasurementProvenance.DIRECT_WEARABLE, MeasurementProvenance.USER_ENTERED, MeasurementProvenance.USER_REPORTED)
+        }.distinctBy { it.sourceRecordId ?: it.observationId }.sortedBy { it.startTimeMillis }
         val values = eligible.map { it.value.toDouble() }.sorted()
         val location = values.takeIf { it.isNotEmpty() }?.let(::median)
         val scale = location?.let { center ->
             median(values.map { abs(it - center) }.sorted()) * 1.4826
-        }?.takeIf { it > 0.0 }
+        }
         return PersonalBaselineSnapshot(metricKey, modalityKey, location, scale, values.size,
             eligible.firstOrNull()?.startTimeMillis, eligible.lastOrNull()?.startTimeMillis,
             asOfTimestampMillis, "robust_median_mad_v1")

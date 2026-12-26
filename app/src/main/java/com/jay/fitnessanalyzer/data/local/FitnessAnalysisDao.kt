@@ -8,6 +8,24 @@ import androidx.room.Transaction
 
 @Dao
 interface FitnessAnalysisDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun saveProfileSnapshots(rows: List<ProfileSnapshotEntity>)
+
+    @Query("SELECT * FROM profile_snapshots WHERE profileId = :profileId AND effectiveFromMillis <= :asOfMillis ORDER BY effectiveFromMillis DESC")
+    suspend fun profileSnapshots(profileId: String, asOfMillis: Long): List<ProfileSnapshotEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveSyncCoverage(rows: List<SyncCoverageEntity>)
+
+    @Query("SELECT * FROM sync_coverage WHERE userKey = :userKey AND dayKey = :dayKey AND timezoneId = :timezoneId")
+    suspend fun syncCoverageForDay(userKey: String, dayKey: String, timezoneId: String): List<SyncCoverageEntity>
+
+    @Query("SELECT * FROM sync_coverage WHERE userKey = :userKey AND timezoneId = :timezoneId ORDER BY dayKey")
+    suspend fun syncCoverage(userKey: String, timezoneId: String): List<SyncCoverageEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveHeartRateReference(value: HeartRateReferenceEntity)
+
+    @Query("SELECT * FROM heart_rate_references WHERE userKey = :userKey AND measuredAtMillis <= :asOfMillis ORDER BY measuredAtMillis DESC LIMIT 1")
+    suspend fun heartRateReference(userKey: String, asOfMillis: Long): HeartRateReferenceEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRawObservations(values: List<RawObservationEntity>)
 
@@ -32,26 +50,32 @@ interface FitnessAnalysisDao {
     @Query("SELECT * FROM metric_estimates WHERE ownerKey = :ownerKey ORDER BY metricKey")
     suspend fun estimatesFor(ownerKey: String): List<MetricEstimateEntity>
 
-    @Query("SELECT * FROM daily_physiology_state ORDER BY dayKey")
-    suspend fun dailyStates(): List<DailyStateEntity>
+    @Query("SELECT * FROM personal_baselines WHERE userKey = :userKey AND metricKey = :metricKey AND modalityKey = :modalityKey AND asOfTimestampMillis <= :asOfMillis ORDER BY asOfTimestampMillis DESC")
+    suspend fun baselinesFor(userKey: String, metricKey: String, modalityKey: String, asOfMillis: Long): List<PersonalBaselineEntity>
+
+    @Query("SELECT * FROM raw_observations WHERE userKey = :userKey AND startTimeMillis <= :asOfMillis ORDER BY startTimeMillis")
+    suspend fun rawObservationsFor(userKey: String, asOfMillis: Long): List<RawObservationEntity>
+
+    @Query("SELECT * FROM daily_physiology_state WHERE userKey = :userKey ORDER BY dayKey")
+    suspend fun dailyStates(userKey: String): List<DailyStateEntity>
 
     @Query("SELECT * FROM processing_state WHERE id = 1")
     suspend fun processingState(): ProcessingStateEntity?
 
-    @Query("DELETE FROM session_analysis")
-    suspend fun clearSessionAnalysis()
+    @Query("DELETE FROM session_analysis WHERE userKey = :userKey")
+    suspend fun clearSessionAnalysis(userKey: String)
 
-    @Query("DELETE FROM metric_estimates")
-    suspend fun clearMetricEstimates()
+    @Query("DELETE FROM metric_estimates WHERE userKey = :userKey")
+    suspend fun clearMetricEstimates(userKey: String)
 
-    @Query("DELETE FROM daily_physiology_state")
-    suspend fun clearDailyStates()
+    @Query("DELETE FROM daily_physiology_state WHERE userKey = :userKey")
+    suspend fun clearDailyStates(userKey: String)
 
     @Query("DELETE FROM raw_observations")
     suspend fun clearRawObservations()
 
-    @Query("DELETE FROM personal_baselines")
-    suspend fun clearBaselines()
+    @Query("DELETE FROM personal_baselines WHERE userKey = :userKey")
+    suspend fun clearBaselines(userKey: String)
 
     @Transaction
     suspend fun replaceSnapshot(
@@ -60,12 +84,12 @@ interface FitnessAnalysisDao {
         estimates: List<MetricEstimateEntity>,
         states: List<DailyStateEntity>,
         baselines: List<PersonalBaselineEntity>,
+        userKey: String = "local-profile",
     ) {
-        clearRawObservations()
-        clearSessionAnalysis()
-        clearMetricEstimates()
-        clearDailyStates()
-        clearBaselines()
+        clearSessionAnalysis(userKey)
+        clearMetricEstimates(userKey)
+        clearDailyStates(userKey)
+        clearBaselines(userKey)
         insertRawObservations(observations)
         analyses.forEach { saveSessionAnalysis(it) }
         if (estimates.isNotEmpty()) saveMetricEstimates(estimates)

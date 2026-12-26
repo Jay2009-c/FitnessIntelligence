@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface WorkoutDao {
+    @Query("UPDATE local_workouts SET sessionRpeCr10 = :rpe, rpeRecordedAtMillis = :recordedAtMillis, rpeProtocolVersion = 'CR10_v1' WHERE id = :sessionId")
+    suspend fun updateSessionRpe(sessionId: String, rpe: Float, recordedAtMillis: Long)
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertWorkouts(workouts: List<WorkoutSessionEntity>)
 

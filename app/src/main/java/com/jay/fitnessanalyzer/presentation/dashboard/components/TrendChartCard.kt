@@ -65,8 +65,8 @@ fun LongitudinalTrendsSection(
                     .weight(1f)
                     .fillMaxHeight(),
                 label = "ACWR RATIO",
-                value = if (trends.loadMetrics.chronicLoad > 0f) String.format(Locale.US, "%.2f", trends.loadMetrics.acwr) else "—",
-                subValue = if (trends.loadMetrics.chronicLoad > 0f) "Acute to chronic load ratio" else "Insufficient load history",
+                value = if (trends.loadStateAvailable && trends.loadMetrics.chronicLoad > 0f) String.format(Locale.US, "%.2f", trends.loadMetrics.acwr) else "—",
+                subValue = if (trends.loadStateAvailable && trends.loadMetrics.chronicLoad > 0f) "Acute to chronic load ratio" else "Insufficient load history",
                 color = MaterialTheme.colorScheme.primary,
                 sparkData = emptyList(),
                 isDark = isDark,
@@ -78,7 +78,7 @@ fun LongitudinalTrendsSection(
                     .weight(1f)
                     .fillMaxHeight(),
                 label = "FITNESS BALANCE",
-                value = String.format(Locale.US, "%.1f", trends.fitnessMetrics.tsb),
+                value = if (trends.loadStateAvailable) String.format(Locale.US, "%.1f", trends.fitnessMetrics.tsb) else "—",
                 subValue = "Form (TSB)",
                 color = if (trends.fitnessMetrics.tsb >= 0) ZenSoftSuccess else MaterialTheme.colorScheme.error,
                 sparkData = efficiencySparkData,
@@ -98,7 +98,7 @@ fun LongitudinalTrendsSection(
                     .weight(1f)
                     .fillMaxHeight(),
                 label = "ACUTE LOAD",
-                value = "${trends.loadMetrics.acuteLoad.toInt()}",
+                value = if (trends.loadStateAvailable) "${trends.loadMetrics.acuteLoad.toInt()}" else "—",
                 subValue = "7-Day Short-Term Load",
                 isDark = isDark,
                 onClick = { onMetricClick?.invoke(MetricType.ACUTE_LOAD) }
@@ -109,7 +109,7 @@ fun LongitudinalTrendsSection(
                     .weight(1f)
                     .fillMaxHeight(),
                 label = "CHRONIC LOAD",
-                value = "${trends.loadMetrics.chronicLoad.toInt()}",
+                value = if (trends.loadStateAvailable) "${trends.loadMetrics.chronicLoad.toInt()}" else "—",
                 subValue = "42-Day Base Load",
                 isDark = isDark,
                 onClick = { onMetricClick?.invoke(MetricType.CHRONIC_LOAD) }

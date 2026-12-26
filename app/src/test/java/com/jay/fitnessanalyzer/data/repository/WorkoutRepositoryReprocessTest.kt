@@ -81,6 +81,11 @@ class WorkoutRepositoryReprocessTest {
         override suspend fun getExistingWorkoutIds(): List<String> {
             return db.keys.toList()
         }
+
+        override suspend fun updateSessionRpe(sessionId: String, rpe: Float, recordedAtMillis: Long) {
+            db[sessionId]?.let { db[sessionId] = it.copy(sessionRpeCr10 = rpe, rpeRecordedAtMillis = recordedAtMillis, rpeProtocolVersion = "CR10_v1") }
+            _stream.value = db.values.sortedByDescending { it.startTimeMillis }
+        }
     }
 
     @Before

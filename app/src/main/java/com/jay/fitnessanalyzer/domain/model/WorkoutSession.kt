@@ -110,6 +110,11 @@ data class WorkoutSession(
      * Baseline HR values.
      */
     val restingHeartRate: Int? = null,
+    val restingHeartRateObservationTimeMillis: Long? = null,
+    val restingHeartRateSourceRecordId: String? = null,
+    val sessionRpeCr10: Float? = null,
+    val rpeRecordedAtMillis: Long? = null,
+    val rpeProtocolVersion: String? = null,
 
     /**
      * User max HR estimate.

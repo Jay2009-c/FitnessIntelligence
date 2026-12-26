@@ -11,6 +11,7 @@ import com.jay.fitnessanalyzer.domain.model.WorkoutSession
 import com.jay.fitnessanalyzer.domain.model.WorkoutType
 import com.jay.fitnessanalyzer.domain.physiology.load.BanisterTrimpCalculator
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -86,19 +87,14 @@ class DomainFormulasTest {
     @Test
     fun sampleIntegratedTrimp_exceedsAverageHrTrimpOnIntervals() {
         val start = 1_700_000_000_000L
-        // Alternating 2 min easy (115 bpm) and 2 min hard (180 bpm) -> avg ~147.5 bpm
-        val samples = mutableListOf<HeartRateSample>()
-        for (i in 0..36) {
-            val bpm = if ((i / 2) % 2 == 0) 115 else 180
-            samples += HeartRateSample(start + i * 30_000L, bpm)
+        val samples = listOf(115, 115, 180, 180, 115, 115, 180, 180, 115).mapIndexed { i, bpm ->
+            HeartRateSample(start + i * 10_000L, bpm)
         }
-        val intervalResult = BanisterTrimpCalculator.calculate(samples, 1080, 60.0, 190.0, true)
-        val flatResult = BanisterTrimpCalculator.calculate(emptyList(), 1080, 60.0, 190.0, true)
-
-        assertTrue(
-            "Interval sample-integrated TRIMP ($intervalResult) should exceed missing-series result ($flatResult)",
-            (intervalResult ?: 0.0) > (flatResult ?: 0.0)
-        )
+        val result = BanisterTrimpCalculator.calculate(samples, 80, 60.0, 190.0, true, start, start + 80_000L)
+        val avgHrr = (((samples.map { it.bpm }.average()) - 60.0) / (190.0 - 60.0)).coerceIn(0.0, 1.0)
+        val averageFormula = 80.0 / 60.0 * avgHrr * 0.64 * kotlin.math.exp(1.92 * avgHrr)
+        assertNotNull(result)
+        assertTrue("Interval-integrated TRIMP should reflect changing interval intensity", result!! > averageFormula)
     }
 
     @Test
@@ -185,7 +181,7 @@ class DomainFormulasTest {
     }
 
     @Test
-    fun fitnessTrendEngine_coldStartAcwrDampedAndCtlSlopeFollowsCtl() {
+    fun fitnessTrendEngine_usesRawAcwrAndCtlSlopeFollowsCtl() {
         val engine = FitnessTrendEngine()
         val dayMs = TimeUnit.DAYS.toMillis(1)
         val start = System.currentTimeMillis() - (25 * dayMs)
@@ -204,7 +200,7 @@ class DomainFormulasTest {
         val day1Acwr = history.first().load.acwr
         val latest = history.last()
 
-        assertTrue("Day 1 ACWR ($day1Acwr) should be damped below 1.5", day1Acwr < 1.5f)
+        assertTrue("Cold-start ACWR is descriptive and is not maturity-damped", day1Acwr > 1.5f)
         assertTrue("Monotonic ramp should produce positive ctlSlope (${latest.fitness.ctlSlope})", latest.fitness.ctlSlope > 0f)
     }
 

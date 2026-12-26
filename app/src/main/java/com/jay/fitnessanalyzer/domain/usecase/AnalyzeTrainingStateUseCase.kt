@@ -10,6 +10,9 @@ import com.jay.fitnessanalyzer.domain.model.quality.SufficiencyAssessment
 import com.jay.fitnessanalyzer.domain.model.quality.UncertaintyAssessment
 import com.jay.fitnessanalyzer.domain.model.state.AnalysisSnapshot
 import com.jay.fitnessanalyzer.domain.physiology.load.LoadStateCalculator
+import com.jay.fitnessanalyzer.domain.physiology.load.*
+import com.jay.fitnessanalyzer.domain.model.HeartRateReference
+import com.jay.fitnessanalyzer.domain.time.AnalysisTimePolicy
 import com.jay.fitnessanalyzer.domain.physiology.hr.HeartRateFeatureCalculator
 import com.jay.fitnessanalyzer.domain.quality.ObservationCoverage
 import java.security.MessageDigest
@@ -20,7 +23,9 @@ class AnalyzeTrainingStateUseCase {
         const val ALGORITHM_VERSION = "1.1.0"
     }
 
-    fun analyze(sourceSessions: List<WorkoutSession>, asOfTimestampMillis: Long): AnalysisSnapshot {
+    fun analyze(sourceSessions: List<WorkoutSession>, asOfTimestampMillis: Long, heartRateReference: HeartRateReference? = null,
+                timePolicy: AnalysisTimePolicy = AnalysisTimePolicy(java.time.ZoneId.systemDefault().id),
+                completeDays: Set<Long> = emptySet()): AnalysisSnapshot {
         val sessions = sourceSessions.asSequence()
             .filter { it.startTimeMillis <= asOfTimestampMillis && it.endTimeMillis <= asOfTimestampMillis }
             .sortedWith(compareBy<WorkoutSession> { it.startTimeMillis }.thenBy { it.sessionId })
@@ -28,6 +33,7 @@ class AnalyzeTrainingStateUseCase {
         val estimates = linkedMapOf<String, List<MetricEstimate<Double>>>()
         val dailyCardio = sortedMapOf<Long, Double>()
         val dailyExternal = sortedMapOf<Long, Double>()
+        val byChannel = mutableMapOf<LoadChannelKey, MutableMap<Long, Double>>()
 
         sessions.forEach { session ->
             val coverage = ObservationCoverage.fromHeartRate(session.heartRateSamples, session.startTimeMillis, session.endTimeMillis)
@@ -38,12 +44,26 @@ class AnalyzeTrainingStateUseCase {
             val hr = weightedHr?.bpm ?: sourceAverageHr?.toDouble()
             // WorkoutSession has no max-HR provenance field. Legacy values may be age-derived,
             // so they are not eligible inputs for a personal Banister load estimate.
-            val trimp: Double? = null
+            val eligibleReference = heartRateReference?.takeIf { it.userKey == "local-profile" && it.eligible(session.endTimeMillis) }
+            val trimp = eligibleReference?.let { ref -> BanisterTrimpCalculator.calculate(session.heartRateSamples, session.durationSeconds,
+                ref.restingHrBpm!!, ref.maxHrBpm!!, when (ref.applicablePopulation) { "adult_conventional_banister_male" -> true; "adult_conventional_banister_female" -> false; else -> null },
+                session.startTimeMillis, session.endTimeMillis) }
             val distanceKm = session.distanceMeters?.takeIf { it.isFinite() && it >= 0f }?.div(1000.0)
-            val day = TrainingDataUtils.toLocalEpochDay(session.startTimeMillis)
-            if (trimp != null) dailyCardio[day] = (dailyCardio[day] ?: 0.0) + trimp
+            val day = timePolicy.dayKey(session.startTimeMillis)
+            if (trimp != null) {
+                dailyCardio[day] = (dailyCardio[day] ?: 0.0) + trimp
+                val key = LoadChannelKey(LoadChannel.BANISTER_TRIMP, session.workoutType.name)
+                byChannel.getOrPut(key) { sortedMapOf() }[day] = (byChannel[key]?.get(day) ?: 0.0) + trimp
+            }
+            SessionRpeLoadCalculator.calculate(session.durationSeconds / 60.0, session.sessionRpeCr10?.toDouble())?.let { load ->
+                val key = LoadChannelKey(LoadChannel.SESSION_RPE, session.workoutType.name)
+                byChannel.getOrPut(key) { sortedMapOf() }[day] = (byChannel[key]?.get(day) ?: 0.0) + load
+            }
             session.distanceMeters?.takeIf { it.isFinite() && it >= 0f }?.let {
                 dailyExternal[day] = (dailyExternal[day] ?: 0.0) + it / 1000.0
+                val channel = if (session.workoutType == com.jay.fitnessanalyzer.domain.model.WorkoutType.CYCLING) LoadChannel.CYCLING_DISTANCE else LoadChannel.RUNNING_DISTANCE
+                val key = LoadChannelKey(channel, session.workoutType.name)
+                byChannel.getOrPut(key) { sortedMapOf() }[day] = (byChannel[key]?.get(day) ?: 0.0) + it / 1000.0
             }
             estimates[session.sessionId] = listOf(
                 estimate(session, "average_heart_rate", hr, "bpm", if (weightedHr != null) "time_weighted_average_hr" else "source_hr_summary", hr != null,
@@ -57,13 +77,21 @@ class AnalyzeTrainingStateUseCase {
         }
         val fingerprint = fingerprint(sessions)
         if (dailyCardio.isNotEmpty()) {
-            val lastDay = TrainingDataUtils.toLocalEpochDay(asOfTimestampMillis)
+            val lastDay = timePolicy.dayKey(asOfTimestampMillis)
             val firstDay = dailyCardio.keys.min()
             if (lastDay >= firstDay) (firstDay..lastDay).forEach { dailyCardio.putIfAbsent(it, 0.0) }
         }
         val state = LoadStateCalculator.calculate(dailyCardio)
+        val channelStates = byChannel.mapValues { (_, loads) ->
+            val mapped = (loads.keys.min()..maxOf(loads.keys.max(), timePolicy.dayKey(asOfTimestampMillis))).associateWith { day ->
+                loads[day]?.let { StatusAwareDailyLoad(it, DailyObservationStatus.COMPLETE_WITH_LOAD) }
+                    ?: if (day in completeDays) StatusAwareDailyLoad(0.0, DailyObservationStatus.COMPLETE_NO_WORKOUT)
+                    else StatusAwareDailyLoad(null, DailyObservationStatus.UNKNOWN)
+            }
+            LoadStateCalculator.calculateStatusAware(mapped, "")
+        }
         return AnalysisSnapshot(ALGORITHM_VERSION, asOfTimestampMillis, fingerprint, estimates,
-            state.associate { it.day to it.dailyLoad }, dailyExternal, state)
+            state.associate { it.day to it.dailyLoad }, dailyExternal, state, channelStates)
     }
 
     private fun estimate(session: WorkoutSession, key: String, value: Double?, unit: String, method: String,

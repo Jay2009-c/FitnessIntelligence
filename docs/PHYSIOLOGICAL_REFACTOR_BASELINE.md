@@ -17,3 +17,12 @@
 | `trimp_neural_refiner.tflite` | `d7f459fad871fa8bda7d63373c289104504f5489a1e63e10c6dafe62771c3f70` |
 | `vo2max_ensemble_refiner.tflite` | `97913a8e8835f6463838be44adf7bfce8fffc17e05ef025d209afa43cf8f7994` |
 
+# Deterministic implementation status (2026-12-26)
+
+Room schema is version 12. Health Connect daily HRV, resting HR, sleep intervals, steps, workout records, and background HR are ingested with source record identity and timestamps. Daily analysis rows are keyed by profile, local date, timezone, channel, and modality. The dashboard reads persisted channel states; unsupported channels and insufficient states render as unavailable.
+
+Available-history reporting includes requested bounds, observed bounds, source categories, and day/source coverage completeness. Completeness is conservative: missing permission/sync coverage is not counted as a rest day. A verified adult Banister HR reference can be entered from Analytics; values are persisted with user-entered provenance and only applied as of their recorded time. Session-RPE remains unavailable until the user enters an actual rating through a dedicated session workflow.
+
+VO2max, readiness, recovery-time, and injury-risk outputs remain unavailable unless an exact supported deterministic protocol supplies evidence. Sleep duration uses observed sleep-stage intervals and is stored separately from time in bed.
+
+Missing read permissions are persisted as `PERMISSION_MISSING`; sync exceptions are persisted as `SYNC_FAILED`. Historical profile snapshots are stored with demographic fingerprints and effective timestamps. Migration coverage is provided for v7 through v12 and compiles as an Android instrumentation test. Verification run: `./gradlew :app:compileDebugKotlin`, `./gradlew :app:testDebugUnitTest`, and `./gradlew :app:compileDebugAndroidTestKotlin` passed on this date. Instrumentation execution requires a connected Android device or emulator.

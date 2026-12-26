@@ -20,11 +20,13 @@ data class RawObservationEntity(
     val isEstimatedBySource: Boolean,
     val sourceQuality: String,
     val importVersion: Int,
+    val provenance: String = "UNKNOWN",
 )
 
 @Entity(tableName = "session_analysis")
 data class SessionAnalysisEntity(
     @PrimaryKey val sessionId: String,
+    val userKey: String = "local-profile",
     val algorithmVersion: String,
     val featureSchemaVersion: String,
     val profileFingerprint: String,
@@ -37,6 +39,7 @@ data class SessionAnalysisEntity(
 data class MetricEstimateEntity(
     @PrimaryKey val estimateId: String,
     val ownerKey: String,
+    val userKey: String = "local-profile",
     val metricKey: String,
     val value: Double?,
     val lowerBound: Double?,
@@ -53,10 +56,13 @@ data class MetricEstimateEntity(
     val inputFingerprint: String,
 )
 
-@Entity(tableName = "daily_physiology_state")
+@Entity(tableName = "daily_physiology_state", primaryKeys = ["dayKey", "timezoneId", "loadChannel", "modalityKey"])
 data class DailyStateEntity(
-    @PrimaryKey val dayKey: String,
+    val userKey: String = "local-profile",
+    val dayKey: String,
     val timezoneId: String,
+    val loadChannel: String,
+    val modalityKey: String,
     val asOfTimestampMillis: Long,
     val cardioLoadState: Double?,
     val externalLoadState: Double?,
@@ -65,10 +71,19 @@ data class DailyStateEntity(
     val sourceCoverage: Double?,
     val algorithmVersion: String,
     val inputFingerprint: String,
+    val dailyLoad: Double? = null,
+    val atl7: Double? = null,
+    val ctl28: Double? = null,
+    val ctl42: Double? = null,
+    val tsb: Double? = null,
+    val acwr: Double? = null,
+    val observationStatus: String = "UNKNOWN",
+    val initializing: Boolean = true,
 )
 
-@Entity(tableName = "personal_baselines", primaryKeys = ["metricKey", "modalityKey"])
+@Entity(tableName = "personal_baselines", primaryKeys = ["userKey", "metricKey", "modalityKey", "asOfTimestampMillis", "parameterVersion"])
 data class PersonalBaselineEntity(
+    val userKey: String,
     val metricKey: String,
     val modalityKey: String,
     val baselineMean: Double?,
@@ -76,9 +91,11 @@ data class PersonalBaselineEntity(
     val sampleCount: Int,
     val firstObservationMillis: Long?,
     val lastObservationMillis: Long?,
-    val sourceCoverage: Double,
+    val sourceCoverage: Double?,
     val parameterVersion: String,
     val asOfTimestampMillis: Long,
+    val distinctDayCount: Int = 0,
+    val windowDays: Int = 28,
 )
 
 @Entity(tableName = "model_metadata", primaryKeys = ["modelId", "modelVersion"])
@@ -106,3 +123,21 @@ data class ProcessingStateEntity(
     val lastSuccessfulProcessingTimestamp: Long?,
     val processingStatus: String,
 )
+
+@Entity(tableName = "heart_rate_references", primaryKeys = ["userKey", "measuredAtMillis"])
+data class HeartRateReferenceEntity(
+    val userKey: String, val measuredAtMillis: Long, val restingHrBpm: Double?, val maxHrBpm: Double?,
+    val restingHrSource: String?, val maxHrSource: String?, val verified: Boolean, val applicablePopulation: String?,
+)
+
+@Entity(tableName = "sync_coverage", primaryKeys = ["userKey", "dayKey", "timezoneId", "sourceKey"])
+data class SyncCoverageEntity(
+    val userKey: String, val dayKey: String, val timezoneId: String, val sourceKey: String,
+    val status: String, val requestedStartMillis: Long, val requestedEndMillis: Long,
+    val earliestReturnedMillis: Long?, val latestReturnedMillis: Long?, val recordCount: Int,
+    val syncedAtMillis: Long,
+)
+
+@Entity(tableName = "profile_snapshots", primaryKeys = ["profileId", "version"])
+data class ProfileSnapshotEntity(val profileId: String, val version: String, val effectiveFromMillis: Long,
+    val age: Int?, val weightKg: Float?, val heightCm: Float?, val sexParameter: String?)

@@ -9,8 +9,12 @@ data class TrainingTrends(
     val efficiencyTrend: List<EfficiencyPoint>,
     val confidence: DataConfidence = DataConfidence.LOW,
     val physiologyProfile: PhysiologyProfile = PhysiologyProfile(),
-    val intelligence: TrainingIntelligence = TrainingIntelligence()
+    val intelligence: TrainingIntelligence = TrainingIntelligence(),
+    val workloadChannels: Map<String, ChannelLoadSummary> = emptyMap(),
+    val loadStateAvailable: Boolean = true
 )
+
+data class ChannelLoadSummary(val modalityKey: String, val dailyLoad: Double?, val atl7: Double?, val ctl28: Double?, val ctl42: Double?, val tsb: Double?, val acwr: Double?, val status: String, val initializing: Boolean)
 
 data class PhysiologyProfile(
     val rollingRestingHr: BaselineSnapshot = BaselineSnapshot(),

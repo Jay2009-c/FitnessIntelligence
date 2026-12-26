@@ -1,7 +1,8 @@
 package com.jay.fitnessanalyzer.domain.model.observation
 
-enum class ObservationMetric { HEART_RATE, HRV_RMSSD, RESTING_HEART_RATE, SLEEP_DURATION, STEPS, DISTANCE, POWER, PACE, TEMPERATURE, SESSION_RPE }
+enum class ObservationMetric { HEART_RATE, HRV_RMSSD, RESTING_HEART_RATE, SLEEP_DURATION, TIME_IN_BED, STEPS, DISTANCE, POWER, PACE, TEMPERATURE, SESSION_RPE }
 enum class SourceQuality { UNKNOWN, LOW, MODERATE, HIGH }
+enum class MeasurementProvenance { DIRECT_HEALTH_CONNECT, DIRECT_WEARABLE, USER_REPORTED, USER_ENTERED, DEVICE_DERIVED, APP_DERIVED, POPULATION_PRIOR, UNKNOWN }
 
 data class PhysiologicalObservation<T>(
     val observationId: String,
@@ -18,4 +19,5 @@ data class PhysiologicalObservation<T>(
     val sourceQuality: SourceQuality = SourceQuality.UNKNOWN,
     val importVersion: Int = 1,
     val modalityKey: String = "unspecified",
+    val provenance: MeasurementProvenance = MeasurementProvenance.UNKNOWN,
 )

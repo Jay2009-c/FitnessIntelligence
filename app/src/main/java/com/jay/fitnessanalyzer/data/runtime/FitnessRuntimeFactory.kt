@@ -13,6 +13,7 @@ data class FitnessRuntime(
     val calculateUseCase: CalculateAdvancedMetricsUseCase,
     val analyzeTrendsUseCase: AnalyzeTrainingTrendsUseCase,
     val analyzeTrainingStateUseCase: AnalyzeTrainingStateUseCase,
+    val analysisRepository: FitnessAnalysisRepository,
     val repository: WorkoutRepositoryImpl,
 )
 
@@ -30,6 +31,6 @@ object FitnessRuntimeFactory {
             database.fitnessAnalysisDao(), analysisRepository, analyzeState)
         return FitnessRuntime(database, userPreferences, calculate,
             AnalyzeTrainingTrendsUseCase(intelligenceEngine = intelligence),
-            analyzeState, repository)
+            analyzeState, analysisRepository, repository)
     }
 }

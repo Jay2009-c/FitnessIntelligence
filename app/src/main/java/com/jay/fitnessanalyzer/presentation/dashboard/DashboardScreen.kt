@@ -59,6 +59,9 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
 
     var selectedTab by remember { mutableStateOf(DashboardTab.TODAY) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showHeartRateReferenceDialog by remember { mutableStateOf(false) }
+    var restingReferenceText by remember { mutableStateOf("") }
+    var maximumReferenceText by remember { mutableStateOf("") }
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     var selectedWorkout by remember { mutableStateOf<WorkoutSession?>(null) }
@@ -130,13 +133,29 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                             }
                         )
                     }
+                    if (showHeartRateReferenceDialog) {
+                        AlertDialog(onDismissRequest = { showHeartRateReferenceDialog = false },
+                            title = { Text("Verified heart rate references") },
+                            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Enter directly measured resting and maximum heart rate. Available for adult profiles with sex specified.")
+                                OutlinedTextField(restingReferenceText, { restingReferenceText = it }, label = { Text("Resting HR (bpm)") }, singleLine = true)
+                                OutlinedTextField(maximumReferenceText, { maximumReferenceText = it }, label = { Text("Measured max HR (bpm)") }, singleLine = true)
+                            } },
+                            confirmButton = { TextButton(onClick = {
+                                val rest = restingReferenceText.toDoubleOrNull(); val max = maximumReferenceText.toDoubleOrNull()
+                                if (rest != null && max != null && max > rest) viewModel.saveVerifiedHeartRateReference(rest, max)
+                                showHeartRateReferenceDialog = false
+                            }) { Text("Save") } },
+                            dismissButton = { TextButton(onClick = { showHeartRateReferenceDialog = false }) { Text("Cancel") } })
+                    }
 
                     if (selectedWorkout != null) {
                         WorkoutDetailSheet(
                             session = selectedWorkout!!,
                             sheetState = sheetState,
                             isDark = isDarkMode,
-                            onDismiss = { selectedWorkout = null }
+                            onDismiss = { selectedWorkout = null },
+                            onSaveRpe = { value -> viewModel.saveSessionRpe(selectedWorkout!!.sessionId, value) }
                         )
                     }
 
@@ -231,6 +250,9 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                                                     modifier = Modifier.fillMaxSize()
                                                 ) {
                                                     if (trends != null) {
+                                                        item(contentType = "HeartRateReference") {
+                                                            OutlinedButton(onClick = { showHeartRateReferenceDialog = true }) { Text("Set measured HR references") }
+                                                        }
                                                         item(contentType = "PhysiologicalStatus") {
                                                             PhysiologicalStatusHeader(
                                                                 trends = trends,
@@ -261,6 +283,9 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                                                                 isDark = isDarkMode,
                                                                 onMetricClick = { metric -> selectedExplanationMetric = metric }
                                                             )
+                                                        }
+                                                        item(contentType = "WorkloadChannels") {
+                                                            WorkloadChannelsCard(trends.workloadChannels, isDarkMode)
                                                         }
                                                     } else {
                                                         item {
@@ -315,6 +340,25 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkloadChannelsCard(channels: Map<String, ChannelLoadSummary>, isDark: Boolean) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Workload channels", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (channels.isEmpty()) Text("No persisted channel states are available.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            channels.toSortedMap().forEach { (name, item) ->
+                val value = item.atl7?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable"
+                Column {
+                    Text(name.replace('_', ' '), fontWeight = FontWeight.SemiBold)
+                    Text("Daily load: ${item.dailyLoad?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable"} · ATL: $value")
+                    Text("CTL 28: ${item.ctl28?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable"} · CTL 42: ${item.ctl42?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable"} · ACWR: ${item.acwr?.let { String.format(Locale.US, "%.2f", it) } ?: "Unavailable"}", style = MaterialTheme.typography.bodySmall)
+                    Text("${item.status.lowercase().replace('_', ' ')}${if (item.initializing) " · initializing" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -489,8 +533,11 @@ fun WorkoutDetailSheet(
     session: WorkoutSession,
     sheetState: SheetState,
     isDark: Boolean,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSaveRpe: (Float) -> Unit = {}
 ) {
+    var showRpeDialog by remember { mutableStateOf(false) }
+    var rpeInput by remember { mutableStateOf(session.sessionRpeCr10?.toString().orEmpty()) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -499,6 +546,11 @@ fun WorkoutDetailSheet(
         tonalElevation = 0.dp,
         shape = RectangleShape
     ) {
+        if (showRpeDialog) AlertDialog(onDismissRequest = { showRpeDialog = false },
+            title = { Text("Session effort (CR10)") },
+            text = { OutlinedTextField(rpeInput, { rpeInput = it }, label = { Text("0 to 10") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { rpeInput.toFloatOrNull()?.takeIf { it in 0f..10f }?.let(onSaveRpe); showRpeDialog = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRpeDialog = false }) { Text("Cancel") } })
         GlassyCard(
             isDark = isDark,
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
@@ -513,6 +565,7 @@ fun WorkoutDetailSheet(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 40.dp)
             ) {
+                OutlinedButton(onClick = { showRpeDialog = true }) { Text("Record session RPE (CR10)") }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     BottomSheetDefaults.DragHandle()
                 }

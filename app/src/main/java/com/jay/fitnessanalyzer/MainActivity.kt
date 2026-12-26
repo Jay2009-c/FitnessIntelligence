@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
 
         runtime = FitnessRuntimeFactory.create(applicationContext)
         val factory = DashboardViewModelFactory(runtime.repository, runtime.database.workoutDao(),
-            runtime.calculateUseCase, runtime.analyzeTrendsUseCase, runtime.userPreferences)
+            runtime.calculateUseCase, runtime.analyzeTrendsUseCase, runtime.userPreferences, runtime.analysisRepository)
         val viewModel = ViewModelProvider(this, factory)[DashboardViewModel::class.java]
 
         val requestPermissionContract = PermissionController.createRequestPermissionResultContract()
