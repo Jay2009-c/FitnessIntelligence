@@ -14,7 +14,7 @@ data class TrainingTrends(
     val loadStateAvailable: Boolean = true
 )
 
-data class ChannelLoadSummary(val modalityKey: String, val dailyLoad: Double?, val atl7: Double?, val ctl28: Double?, val ctl42: Double?, val tsb: Double?, val acwr: Double?, val status: String, val initializing: Boolean)
+data class ChannelLoadSummary(val modalityKey: String, val dailyLoad: Double?, val atl7: Double?, val ctl28: Double?, val ctl42: Double?, val tsb: Double?, val acwr: Double?, val status: String, val initializing: Boolean, val unit: String = "AU")
 
 data class PhysiologyProfile(
     val rollingRestingHr: BaselineSnapshot = BaselineSnapshot(),

@@ -22,7 +22,7 @@ import androidx.room.TypeConverters
         SyncCoverageEntity::class,
         ProfileSnapshotEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -31,7 +31,7 @@ abstract class FitnessDatabase : RoomDatabase() {
     abstract fun fitnessAnalysisDao(): FitnessAnalysisDao
 
     companion object {
-        val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+        val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
         @Volatile
         private var INSTANCE: FitnessDatabase? = null
 
@@ -42,7 +42,7 @@ abstract class FitnessDatabase : RoomDatabase() {
                     FitnessDatabase::class.java,
                     "local_fitness_cache_db"
                 )
-                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 .build()
                 INSTANCE = instance
                 instance
@@ -152,6 +152,19 @@ abstract class FitnessDatabase : RoomDatabase() {
         private val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE profile_snapshots (profileId TEXT NOT NULL, version TEXT NOT NULL, effectiveFromMillis INTEGER NOT NULL, age INTEGER, weightKg REAL, heightCm REAL, sexParameter TEXT, PRIMARY KEY(profileId, version))")
+            }
+        }
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE metric_estimates ADD COLUMN snapshotAsOfTimestampMillis INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE session_analysis RENAME TO session_analysis_v12")
+                db.execSQL("CREATE TABLE session_analysis (userKey TEXT NOT NULL, sessionId TEXT NOT NULL, algorithmVersion TEXT NOT NULL, featureSchemaVersion TEXT NOT NULL, profileFingerprint TEXT NOT NULL, analysisTimestampMillis INTEGER NOT NULL, status TEXT NOT NULL, analysisPayload TEXT NOT NULL, PRIMARY KEY(userKey, sessionId, analysisTimestampMillis))")
+                db.execSQL("INSERT INTO session_analysis SELECT userKey, sessionId, algorithmVersion, featureSchemaVersion, profileFingerprint, analysisTimestampMillis, status, analysisPayload FROM session_analysis_v12")
+                db.execSQL("DROP TABLE session_analysis_v12")
+                db.execSQL("ALTER TABLE daily_physiology_state RENAME TO daily_physiology_state_v12")
+                db.execSQL("CREATE TABLE daily_physiology_state (userKey TEXT NOT NULL, dayKey TEXT NOT NULL, timezoneId TEXT NOT NULL, loadChannel TEXT NOT NULL, modalityKey TEXT NOT NULL, asOfTimestampMillis INTEGER NOT NULL, cardioLoadState REAL, externalLoadState REAL, fitnessFatigueState TEXT NOT NULL, recoveryObservationState TEXT NOT NULL, sourceCoverage REAL, algorithmVersion TEXT NOT NULL, inputFingerprint TEXT NOT NULL, dailyLoad REAL, atl7 REAL, ctl28 REAL, ctl42 REAL, tsb REAL, acwr REAL, observationStatus TEXT NOT NULL, initializing INTEGER NOT NULL, PRIMARY KEY(userKey, dayKey, timezoneId, loadChannel, modalityKey, asOfTimestampMillis))")
+                db.execSQL("INSERT INTO daily_physiology_state SELECT userKey, dayKey, timezoneId, loadChannel, modalityKey, asOfTimestampMillis, cardioLoadState, externalLoadState, fitnessFatigueState, recoveryObservationState, sourceCoverage, algorithmVersion, inputFingerprint, dailyLoad, atl7, ctl28, ctl42, tsb, acwr, observationStatus, initializing FROM daily_physiology_state_v12")
+                db.execSQL("DROP TABLE daily_physiology_state_v12")
             }
         }
     }

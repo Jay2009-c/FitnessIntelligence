@@ -8,6 +8,7 @@ import com.jay.fitnessanctuary.data.local.PersonalBaselineEntity
 import com.jay.fitnessanctuary.data.local.RawObservationEntity
 import com.jay.fitnessanctuary.data.local.SessionAnalysisEntity
 import com.jay.fitnessanctuary.domain.model.state.AnalysisSnapshot
+import com.jay.fitnessanctuary.domain.model.state.PersistedDailyLoadState
 import com.jay.fitnessanctuary.domain.model.WorkoutSession
 import com.jay.fitnessanctuary.domain.model.HeartRateReference
 import com.jay.fitnessanctuary.domain.model.ProfileSnapshot
@@ -22,6 +23,7 @@ import com.jay.fitnessanctuary.domain.personalization.PersonalBaselineEstimator
 import java.time.LocalDate
 import java.time.ZoneId
 import java.security.MessageDigest
+import kotlinx.coroutines.flow.map
 
 /** Persists a versioned deterministic snapshot without promoting legacy cached metrics. */
 class FitnessAnalysisRepository(
@@ -58,8 +60,10 @@ class FitnessAnalysisRepository(
         if (rows.isNotEmpty()) dao.insertRawObservations(rows)
     }
 
-    suspend fun dailyStates(userKey: String = "local-profile"): List<DailyStateEntity> = dao.dailyStates(userKey)
-    fun observeDailyStates(userKey: String = "local-profile"): kotlinx.coroutines.flow.Flow<List<DailyStateEntity>> = dao.observeDailyStates(userKey)
+    suspend fun dailyStates(userKey: String = "local-profile"): List<PersistedDailyLoadState> =
+        dao.dailyStates(userKey).map(DailyStateEntity::toDomain)
+    fun observeDailyStates(userKey: String = "local-profile"): kotlinx.coroutines.flow.Flow<List<PersistedDailyLoadState>> =
+        dao.observeDailyStates(userKey).map { rows -> rows.map(DailyStateEntity::toDomain) }
 
     suspend fun loadBaselines(userKey: String, metricKey: String, modalityKey: String, asOfMillis: Long): List<PersonalBaselineEntity> =
         dao.baselinesFor(userKey, metricKey, modalityKey, asOfMillis)
@@ -102,7 +106,7 @@ class FitnessAnalysisRepository(
             )
             metricRows += estimates.mapIndexed { index, estimate ->
                 MetricEstimateEntity(
-                    estimateId = "$sessionId:${estimate.methodId}:$index",
+                    estimateId = "$sessionId:${estimate.methodId}:$index:${snapshot.asOfTimestampMillis}",
                     ownerKey = sessionId,
                     metricKey = estimate.methodId,
                     value = estimate.value,
@@ -118,11 +122,12 @@ class FitnessAnalysisRepository(
                     uncertaintyPayload = gson.toJson(estimate.uncertainty),
                     asOfTimestampMillis = estimate.asOfTimestampMillis,
                     inputFingerprint = estimate.inputFingerprint,
+                    snapshotAsOfTimestampMillis = snapshot.asOfTimestampMillis,
                 )
             }
         }
         val dailyRows = snapshot.channelStates.flatMap { (key, states) -> states.map { state ->
-            DailyStateEntity(userKey = "local-profile", dayKey = LocalDate.ofEpochDay(state.day).toString(), timezoneId = ZoneId.systemDefault().id,
+            DailyStateEntity(userKey = "local-profile", dayKey = LocalDate.ofEpochDay(state.day).toString(), timezoneId = snapshot.timezoneId,
                 loadChannel = key.channel.name, modalityKey = key.modalityKey, asOfTimestampMillis = snapshot.asOfTimestampMillis,
                 cardioLoadState = state.atl7, externalLoadState = state.dailyLoad,
                 fitnessFatigueState = gson.toJson(mapOf("ctl28" to state.ctl28, "ctl42" to state.ctl42, "tsb" to state.tsb)),
@@ -130,9 +135,21 @@ class FitnessAnalysisRepository(
                 algorithmVersion = snapshot.algorithmVersion, inputFingerprint = snapshot.inputFingerprint,
                 dailyLoad = state.dailyLoad, atl7 = state.atl7, ctl28 = state.ctl28, ctl42 = state.ctl42,
                 tsb = state.tsb, acwr = state.acwr, observationStatus = state.status.name, initializing = state.initializing)
-        } }
+        } }.ifEmpty {
+            // Keep an explicit version marker so a fresh empty/insufficient snapshot supersedes
+            // older load rows instead of making the dashboard display stale history as current.
+            listOf(DailyStateEntity(userKey = "local-profile",
+                dayKey = LocalDate.ofInstant(java.time.Instant.ofEpochMilli(snapshot.asOfTimestampMillis), ZoneId.of(snapshot.timezoneId)).toString(),
+                timezoneId = snapshot.timezoneId, loadChannel = "NO_CHANNELS", modalityKey = "NONE",
+                asOfTimestampMillis = snapshot.asOfTimestampMillis, cardioLoadState = null, externalLoadState = null,
+                fitnessFatigueState = "{}", recoveryObservationState = "NO_VALIDATED_RECOVERY_OUTCOME", sourceCoverage = null,
+                algorithmVersion = snapshot.algorithmVersion, inputFingerprint = snapshot.inputFingerprint,
+                observationStatus = "UNKNOWN", initializing = true))
+        }
         val localObservations = sourceSessions.flatMap(::physiologicalObservations)
         val storedObservations = dao.rawObservationsFor("local-profile", snapshot.asOfTimestampMillis).mapNotNull { row ->
+            // Do not use an interval whose source evidence extends beyond this snapshot cutoff.
+            if (row.endTimeMillis != null && row.endTimeMillis > snapshot.asOfTimestampMillis) return@mapNotNull null
             val metric = runCatching { ObservationMetric.valueOf(row.metricKey) }.getOrNull() ?: return@mapNotNull null
             val value = runCatching { gson.fromJson(row.valuePayload, Double::class.javaObjectType) }.getOrNull() ?: return@mapNotNull null
             PhysiologicalObservation(row.observationId, row.userKey, metric, value, row.unit, row.startTimeMillis, row.endTimeMillis,
@@ -140,19 +157,23 @@ class FitnessAnalysisRepository(
                 runCatching { SourceQuality.valueOf(row.sourceQuality) }.getOrDefault(SourceQuality.UNKNOWN), row.importVersion,
                 row.modalityKey, runCatching { com.jay.fitnessanctuary.domain.model.observation.MeasurementProvenance.valueOf(row.provenance) }.getOrDefault(com.jay.fitnessanctuary.domain.model.observation.MeasurementProvenance.UNKNOWN))
         }
-        val observations = (storedObservations + localObservations).distinctBy { it.observationId }
+        // Prefer canonical source records, then collapse workout associations of the same
+        // Health Connect observation by provider identity. Workout windows overlap by design.
+        val observations = CanonicalObservationMapper.deduplicateObservations(storedObservations + localObservations)
         val baselineRows = observations.groupBy { it.metric to it.modalityKey }.mapNotNull { (key, values) ->
             val (metric, modality) = key
             val baseline = baselineEstimator.estimate(metric.name, modality, values, snapshot.asOfTimestampMillis,
-                baselinePolicy.maximumAgeDays)
-            val distinctDays = values.map { java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(ZoneId.systemDefault()).toLocalDate() }.distinct().size
+                baselinePolicy.maximumAgeDays, userKey = "local-profile")
+            val analysisZone = ZoneId.of(snapshot.timezoneId)
+            val distinctDays = values.map { java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(analysisZone).toLocalDate() }.distinct().size
             if (!baselinePolicy.isUsable(baseline.sampleCount, distinctDays, baseline.lastObservationMillis, snapshot.asOfTimestampMillis)) return@mapNotNull null
             PersonalBaselineEntity("local-profile", baseline.metricKey, baseline.modalityKey, baseline.robustLocation, baseline.robustScale,
                 baseline.sampleCount, baseline.firstObservationMillis, baseline.lastObservationMillis, null,
                 "${baseline.parameterVersion}:${baselinePolicy.version}", baseline.asOfTimestampMillis,
                 distinctDays)
         }
-        dao.replaceSnapshot(sourceSessions.flatMap(::rawObservations), analyses, metricRows, dailyRows, baselineRows)
+        dao.replaceSnapshot(sourceSessions.flatMap(::rawObservations), analyses, metricRows, dailyRows, baselineRows,
+            userKey = "local-profile", asOfMillis = snapshot.asOfTimestampMillis)
     }
 
     suspend fun estimatesFor(ownerKey: String): List<MetricEstimateEntity> = dao.estimatesFor(ownerKey)
@@ -223,7 +244,12 @@ class FitnessAnalysisRepository(
         }
         add(ObservationMetric.RESTING_HEART_RATE, session.restingHeartRate?.toFloat(), session.restingHeartRateObservationTimeMillis ?: session.startTimeMillis,
             estimated = session.isRestingHrEstimated)
-        add(ObservationMetric.SLEEP_DURATION, session.sleepHours,
-            session.sleepStartTimeMillis ?: session.startTimeMillis, session.sleepEndTimeMillis)
+        // Sleep baselines are sourced only from canonical sleep-stage observations. A workout's
+        // legacy sleep summary has no source record ID and may be associated with many sessions.
     }
 }
+
+private fun DailyStateEntity.toDomain() = PersistedDailyLoadState(dayKey, timezoneId, loadChannel, modalityKey,
+    asOfTimestampMillis, cardioLoadState, externalLoadState, fitnessFatigueState, recoveryObservationState,
+    sourceCoverage, algorithmVersion, inputFingerprint, dailyLoad, atl7, ctl28, ctl42, tsb, acwr,
+    observationStatus, initializing)

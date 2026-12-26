@@ -1,7 +1,7 @@
 package com.jay.fitnessanctuary.domain.usecase
 
 import com.jay.fitnessanctuary.domain.model.*
-import com.jay.fitnessanctuary.data.local.DailyStateEntity
+import com.jay.fitnessanctuary.domain.model.state.PersistedDailyLoadState
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
@@ -16,8 +16,9 @@ class AnalyzeTrainingTrendsUseCase(
     @Suppress("UNUSED_PARAMETER") private val loadForecaster: LoadForecaster = LoadForecaster(),
 ) {
     /** Dashboard projection from persisted deterministic states; never derives load from workouts. */
-    fun executeFromPersisted(sessions: List<WorkoutSession>, rows: List<DailyStateEntity>): TrainingTrends {
-        val ordered = rows.sortedBy { it.dayKey }
+    fun executeFromPersisted(sessions: List<WorkoutSession>, rows: List<PersistedDailyLoadState>): TrainingTrends {
+        val latestSnapshotAsOf = rows.maxOfOrNull { it.asOfTimestampMillis }
+        val ordered = rows.filter { it.asOfTimestampMillis == latestSnapshotAsOf }.sortedBy { it.dayKey }
         val last = ordered.filter { it.loadChannel == "BANISTER_TRIMP" }.maxByOrNull { it.dayKey }
         val values = last?.let { runCatching { Gson().fromJson<Map<String, Double>>(it.fitnessFatigueState, object : TypeToken<Map<String, Double>>() {}.type) }.getOrNull() }.orEmpty()
         val atl = last?.cardioLoadState
@@ -30,9 +31,15 @@ class AnalyzeTrainingTrendsUseCase(
         val fitness = FitnessMetrics(ctl42?.toFloat() ?: 0f, ctl28?.toFloat() ?: 0f, atl?.toFloat() ?: 0f, tsb?.toFloat() ?: 0f)
         val actual = sessions.filter { TrainingDataUtils.isActualWorkout(it) }.sortedBy { it.startTimeMillis }
         val explanatory = if (valid) "Persisted deterministic load state from ${last?.dayKey}." else "No sufficient persisted load snapshot is available."
-        val channels = ordered.groupBy { "${it.loadChannel}:${it.modalityKey}" }.mapValues { (_, history) ->
+        val channels = ordered.filter { it.loadChannel != "NO_CHANNELS" }.groupBy { "${it.loadChannel}:${it.modalityKey}" }.mapValues { (_, history) ->
             val row = history.maxBy { it.dayKey }
-            ChannelLoadSummary(row.modalityKey, row.dailyLoad, row.atl7, row.ctl28, row.ctl42, row.tsb, row.acwr, row.observationStatus, row.initializing)
+            val unit = when (row.loadChannel) {
+                "RUNNING_DISTANCE", "CYCLING_DISTANCE" -> "km"
+                "CYCLING_POWER" -> "kJ"
+                else -> "AU"
+            }
+            ChannelLoadSummary(row.modalityKey, row.dailyLoad, row.atl7, row.ctl28, row.ctl42, row.tsb, row.acwr,
+                row.observationStatus, row.initializing, unit)
         }
         return TrainingTrends(null, null, load, fitness,
             listOf(TrainingInsight(if (valid) "Persisted training load" else "Load unavailable", explanatory, InsightType.INFO, 5)),

@@ -14,11 +14,13 @@ object LoadStateCalculator {
     fun calculateStatusAware(dailyLoad: Map<Long, StatusAwareDailyLoad>, channel: String): List<DailyChannelState> {
         if (dailyLoad.isEmpty()) return emptyList()
         var atl = 0.0; var ctl28 = 0.0; var ctl42 = 0.0; var valid = true
-        val first = dailyLoad.keys.min(); val last = dailyLoad.keys.max()
+        val first = dailyLoad.keys.min()
+        val last = dailyLoad.keys.max()
         val output = mutableListOf<DailyChannelState>()
         for (day in first..last) {
             val item = dailyLoad[day] ?: StatusAwareDailyLoad(null, DailyObservationStatus.UNKNOWN)
-            if (item.status in setOf(DailyObservationStatus.UNKNOWN, DailyObservationStatus.PERMISSION_MISSING, DailyObservationStatus.SYNC_FAILED, DailyObservationStatus.PARTIAL) || item.load == null) valid = false
+            if (item.status in setOf(DailyObservationStatus.UNKNOWN, DailyObservationStatus.PERMISSION_MISSING, DailyObservationStatus.SYNC_FAILED, DailyObservationStatus.PARTIAL) ||
+                (item.status == DailyObservationStatus.COMPLETE_WITH_LOAD && item.load?.let { it.isFinite() && it >= 0.0 } != true)) valid = false
             val load = when (item.status) {
                 DailyObservationStatus.COMPLETE_NO_WORKOUT -> 0.0
                 DailyObservationStatus.COMPLETE_WITH_LOAD -> item.load?.takeIf { it.isFinite() && it >= 0 }

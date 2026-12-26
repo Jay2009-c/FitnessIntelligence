@@ -66,14 +66,14 @@ interface FitnessAnalysisDao {
     @Query("SELECT * FROM processing_state WHERE id = 1")
     suspend fun processingState(): ProcessingStateEntity?
 
-    @Query("DELETE FROM session_analysis WHERE userKey = :userKey")
-    suspend fun clearSessionAnalysis(userKey: String)
+    @Query("DELETE FROM session_analysis WHERE userKey = :userKey AND analysisTimestampMillis = :asOfMillis")
+    suspend fun clearSessionAnalysis(userKey: String, asOfMillis: Long)
 
-    @Query("DELETE FROM metric_estimates WHERE userKey = :userKey")
-    suspend fun clearMetricEstimates(userKey: String)
+    @Query("DELETE FROM metric_estimates WHERE userKey = :userKey AND snapshotAsOfTimestampMillis = :asOfMillis")
+    suspend fun clearMetricEstimates(userKey: String, asOfMillis: Long)
 
-    @Query("DELETE FROM daily_physiology_state WHERE userKey = :userKey")
-    suspend fun clearDailyStates(userKey: String)
+    @Query("DELETE FROM daily_physiology_state WHERE userKey = :userKey AND asOfTimestampMillis = :asOfMillis")
+    suspend fun clearDailyStates(userKey: String, asOfMillis: Long)
 
     @Query("DELETE FROM raw_observations")
     suspend fun clearRawObservations()
@@ -89,11 +89,11 @@ interface FitnessAnalysisDao {
         states: List<DailyStateEntity>,
         baselines: List<PersonalBaselineEntity>,
         userKey: String = "local-profile",
+        asOfMillis: Long = 0L,
     ) {
-        clearSessionAnalysis(userKey)
-        clearMetricEstimates(userKey)
-        clearDailyStates(userKey)
-        clearBaselines(userKey)
+        clearSessionAnalysis(userKey, asOfMillis)
+        clearMetricEstimates(userKey, asOfMillis)
+        clearDailyStates(userKey, asOfMillis)
         insertRawObservations(observations)
         analyses.forEach { saveSessionAnalysis(it) }
         if (estimates.isNotEmpty()) saveMetricEstimates(estimates)

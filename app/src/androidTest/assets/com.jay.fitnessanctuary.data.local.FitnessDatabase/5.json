@@ -1,0 +1,395 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "910f1072de19b8a7562b175a272ace22",
+    "entities": [
+      {
+        "tableName": "local_workouts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `sourcePackage` TEXT, `startTimeMillis` INTEGER NOT NULL, `endTimeMillis` INTEGER NOT NULL, `durationSeconds` INTEGER NOT NULL, `workoutType` TEXT NOT NULL, `age` INTEGER, `weightKg` REAL, `heightCm` REAL, `isMale` INTEGER, `restingHeartRate` INTEGER, `estimatedMaxHeartRate` INTEGER, `averageHeartRate` REAL, `peakHeartRate` INTEGER, `caloriesKcal` REAL, `distanceMeters` REAL, `totalSteps` INTEGER, `averagePaceMinPerKm` REAL, `bestPaceMinPerKm` REAL, `averageCadence` REAL, `averageStrideLengthMeters` REAL, `elevationGainedMeters` REAL, `averagePowerWatts` REAL, `maxPowerWatts` REAL, `hrvRmssd` REAL, `sleepHours` REAL, `deepSleepPct` REAL, `remSleepPct` REAL, `isHrvEstimated` INTEGER NOT NULL, `isRestingHrEstimated` INTEGER NOT NULL, `ambientTempCelsius` REAL, `heatIndex` REAL, `sensorQuality` TEXT NOT NULL, `heartRateSamples` TEXT NOT NULL, `paceSamples` TEXT NOT NULL, `stepSamples` TEXT NOT NULL, `estimatedVo2Max` REAL, `cooperVo2Max` REAL, `uthVo2Max` REAL, `acsmVo2Max` REAL, `friendVo2Max` REAL, `banisterTrimp` REAL, `edwardsTrimp` REAL, `luciaTrimp` REAL, `trimpScore` REAL, `tsbScore` REAL, `strainScore` REAL, `estimatedRecoveryHours` INTEGER, `heartRateRecovery` INTEGER, `readinessScore` REAL, `estimatedRpe` REAL, `aerobicEfficiency` REAL, `efficiencyFactor` REAL, `intensityFactor` REAL, `mechanicalLoad` REAL, `locomotionStress` REAL, `mechanicalDensity` REAL, `heartRateDriftPercent` REAL, `aerobicLoad` REAL, `anaerobicLoad` REAL, `trainingEffectLabel` TEXT, `hrZoneDistribution` TEXT, `paceZoneDistribution` TEXT, `estimatedCarbsGrams` REAL, `estimatedFatGrams` REAL, `metabolicEfficiency` REAL, `confidenceScore` REAL NOT NULL, `hasMissingHeartRateData` INTEGER NOT NULL, `hasGpsDropouts` INTEGER NOT NULL, `containsOutlierData` INTEGER NOT NULL, `notes` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourcePackage",
+            "columnName": "sourcePackage",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "startTimeMillis",
+            "columnName": "startTimeMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endTimeMillis",
+            "columnName": "endTimeMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationSeconds",
+            "columnName": "durationSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "workoutType",
+            "columnName": "workoutType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "age",
+            "columnName": "age",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "weightKg",
+            "columnName": "weightKg",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "heightCm",
+            "columnName": "heightCm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "isMale",
+            "columnName": "isMale",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "restingHeartRate",
+            "columnName": "restingHeartRate",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "estimatedMaxHeartRate",
+            "columnName": "estimatedMaxHeartRate",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "averageHeartRate",
+            "columnName": "averageHeartRate",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "peakHeartRate",
+            "columnName": "peakHeartRate",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "caloriesKcal",
+            "columnName": "caloriesKcal",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "distanceMeters",
+            "columnName": "distanceMeters",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "totalSteps",
+            "columnName": "totalSteps",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "averagePaceMinPerKm",
+            "columnName": "averagePaceMinPerKm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "bestPaceMinPerKm",
+            "columnName": "bestPaceMinPerKm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "averageCadence",
+            "columnName": "averageCadence",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "averageStrideLengthMeters",
+            "columnName": "averageStrideLengthMeters",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "elevationGainedMeters",
+            "columnName": "elevationGainedMeters",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "averagePowerWatts",
+            "columnName": "averagePowerWatts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxPowerWatts",
+            "columnName": "maxPowerWatts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hrvRmssd",
+            "columnName": "hrvRmssd",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "sleepHours",
+            "columnName": "sleepHours",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "deepSleepPct",
+            "columnName": "deepSleepPct",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "remSleepPct",
+            "columnName": "remSleepPct",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "isHrvEstimated",
+            "columnName": "isHrvEstimated",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isRestingHrEstimated",
+            "columnName": "isRestingHrEstimated",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ambientTempCelsius",
+            "columnName": "ambientTempCelsius",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "heatIndex",
+            "columnName": "heatIndex",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "sensorQuality",
+            "columnName": "sensorQuality",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heartRateSamples",
+            "columnName": "heartRateSamples",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "paceSamples",
+            "columnName": "paceSamples",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stepSamples",
+            "columnName": "stepSamples",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "estimatedVo2Max",
+            "columnName": "estimatedVo2Max",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "cooperVo2Max",
+            "columnName": "cooperVo2Max",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "uthVo2Max",
+            "columnName": "uthVo2Max",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "acsmVo2Max",
+            "columnName": "acsmVo2Max",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "friendVo2Max",
+            "columnName": "friendVo2Max",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "banisterTrimp",
+            "columnName": "banisterTrimp",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "edwardsTrimp",
+            "columnName": "edwardsTrimp",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "luciaTrimp",
+            "columnName": "luciaTrimp",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "trimpScore",
+            "columnName": "trimpScore",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "tsbScore",
+            "columnName": "tsbScore",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "strainScore",
+            "columnName": "strainScore",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "estimatedRecoveryHours",
+            "columnName": "estimatedRecoveryHours",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "heartRateRecovery",
+            "columnName": "heartRateRecovery",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "readinessScore",
+            "columnName": "readinessScore",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "estimatedRpe",
+            "columnName": "estimatedRpe",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "aerobicEfficiency",
+            "columnName": "aerobicEfficiency",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "efficiencyFactor",
+            "columnName": "efficiencyFactor",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "intensityFactor",
+            "columnName": "intensityFactor",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "mechanicalLoad",
+            "columnName": "mechanicalLoad",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "locomotionStress",
+            "columnName": "locomotionStress",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "mechanicalDensity",
+            "columnName": "mechanicalDensity",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "heartRateDriftPercent",
+            "columnName": "heartRateDriftPercent",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "aerobicLoad",
+            "columnName": "aerobicLoad",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "anaerobicLoad",
+            "columnName": "anaerobicLoad",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "trainingEffectLabel",
+            "columnName": "trainingEffectLabel",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "hrZoneDistribution",
+            "columnName": "hrZoneDistribution",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "paceZoneDistribution",
+            "columnName": "paceZoneDistribution",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "estimatedCarbsGrams",
+            "columnName": "estimatedCarbsGrams",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "estimatedFatGrams",
+            "columnName": "estimatedFatGrams",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "metabolicEfficiency",
+            "columnName": "metabolicEfficiency",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "confidenceScore",
+            "columnName": "confidenceScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hasMissingHeartRateData",
+            "columnName": "hasMissingHeartRateData",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hasGpsDropouts",
+            "columnName": "hasGpsDropouts",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "containsOutlierData",
+            "columnName": "containsOutlierData",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '910f1072de19b8a7562b175a272ace22')"
+    ]
+  }
+}

@@ -3,6 +3,8 @@ package com.jay.fitnessanctuary.data.local
 import android.content.Context
 import android.content.SharedPreferences
 import com.jay.fitnessanctuary.domain.model.UserProfile
+import com.jay.fitnessanctuary.domain.time.AnalysisTimePolicy
+import java.time.ZoneId
 
 class UserPreferences(context: Context) {
     private val sharedPreferences: SharedPreferences =
@@ -25,6 +27,13 @@ class UserPreferences(context: Context) {
         val isMale = if (sharedPreferences.contains(KEY_IS_MALE)) sharedPreferences.getBoolean(KEY_IS_MALE, true) else null
         
         return UserProfile(age, weight, height, isMale)
+    }
+
+    fun getAnalysisTimePolicy(): AnalysisTimePolicy {
+        val zone = sharedPreferences.getString(KEY_ANALYSIS_TIME_ZONE, null) ?: ZoneId.systemDefault().id.also {
+            sharedPreferences.edit().putString(KEY_ANALYSIS_TIME_ZONE, it).apply()
+        }
+        return AnalysisTimePolicy(zone)
     }
 
     fun saveCloudToken(token: String?) {
@@ -67,5 +76,6 @@ class UserPreferences(context: Context) {
         private const val KEY_CLOUD_TOKEN = "cloud_token"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_ALGORITHM_VERSION = "last_processed_algorithm_version"
+        private const val KEY_ANALYSIS_TIME_ZONE = "analysis_time_zone"
     }
 }

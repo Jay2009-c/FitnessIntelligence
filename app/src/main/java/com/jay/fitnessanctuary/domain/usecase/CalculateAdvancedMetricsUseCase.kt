@@ -12,7 +12,7 @@ class CalculateAdvancedMetricsUseCase(
     @Suppress("UNUSED_PARAMETER") intelligenceEngine: TrainingIntelligenceEngine? = null,
     @Suppress("UNUSED_PARAMETER") fitnessEngine: FitnessTrendEngine = FitnessTrendEngine(),
 ) {
-    companion object { const val ALGORITHM_VERSION = 3 }
+    companion object { const val ALGORITHM_VERSION = 4 }
 
     @Suppress("UNUSED_PARAMETER")
     constructor(ensemble: EnsembleInferenceEngine, intelligenceEngine: TrainingIntelligenceEngine,
@@ -28,7 +28,7 @@ class CalculateAdvancedMetricsUseCase(
         return sessions.sortedWith(compareBy<WorkoutSession> { it.startTimeMillis }.thenBy { it.sessionId }).map { session ->
             val estimates = snapshot.sessionEstimates[session.sessionId].orEmpty().associateBy { estimate ->
                 when (estimate.methodId) {
-                    "banister_trimp" -> "banister_trimp"
+                    "banister_interval_integrated_v1" -> "banister_trimp"
                     else -> estimate.methodId
                 }
             }

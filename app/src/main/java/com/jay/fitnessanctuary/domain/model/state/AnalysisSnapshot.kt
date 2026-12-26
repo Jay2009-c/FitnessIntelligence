@@ -16,4 +16,5 @@ data class AnalysisSnapshot(
     val dailyLoadStates: List<DailyLoadState>,
     val channelStates: Map<LoadChannelKey, List<DailyChannelState>> = emptyMap(),
     val baselinesUsed: List<PersonalBaselineSnapshot> = emptyList(),
+    val timezoneId: String = java.time.ZoneId.systemDefault().id,
 )

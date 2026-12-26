@@ -13,6 +13,7 @@ import com.jay.fitnessanctuary.domain.model.metric.PersonalBaselineSnapshot
 import com.jay.fitnessanctuary.domain.model.WorkoutSession
 import com.jay.fitnessanctuary.domain.model.WorkoutType
 import com.jay.fitnessanctuary.domain.quality.SyncPermissionPolicy
+import com.jay.fitnessanctuary.data.repository.CanonicalObservationMapper
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -52,6 +53,15 @@ class ObservationIntegrityTest {
         assertEquals(3, baseline.sampleCount)
         assertEquals(42.0, baseline.robustLocation!!, 0.0)
         assertEquals(0.0, baseline.robustScale!!, 0.0)
+    }
+
+    @Test fun canonicalMapperDeduplicatesOverlappingWorkoutAssociationsBySourceIdentity() {
+        val canonical = PhysiologicalObservation("canonical-id", "u", ObservationMetric.HRV_RMSSD, 41.0, "ms", 100,
+            sourcePackage = "provider", sourceRecordId = "record-1", modalityKey = "DAILY_AUTONOMIC",
+            provenance = MeasurementProvenance.DIRECT_HEALTH_CONNECT)
+        val associatedWithWorkout = canonical.copy(observationId = "workout-id:HRV_RMSSD:100")
+        val result = CanonicalObservationMapper.deduplicateObservations(listOf(associatedWithWorkout, canonical))
+        assertEquals(1, result.size)
     }
 
     @Test fun unknownDayInvalidatesLoadStateInsteadOfBecomingRestDay() {

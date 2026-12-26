@@ -10,6 +10,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class FitnessDatabaseMigrationTest {
@@ -18,23 +19,48 @@ class FitnessDatabaseMigrationTest {
         emptyList(), FrameworkSQLiteOpenHelperFactory()
     )
 
+    @Test fun freshDatabaseCreatesVersion13AnalysisTables() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, FitnessDatabase::class.java).build()
+        try {
+            database.openHelper.writableDatabase.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->
+                val names = buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+                assertTrue(names.containsAll(setOf("raw_observations", "personal_baselines", "daily_physiology_state",
+                    "heart_rate_references", "sync_coverage", "profile_snapshots")))
+            }
+        } finally { database.close() }
+    }
+
     @Test fun upgradeFromVersion7PreservesExistingWorkoutRowsAndCreatesProfileSnapshots() {
-        val name = "migration-7-12"
+        val name = "migration-7-13"
         helper.createDatabase(name, 7).use { db ->
-            db.execSQL("INSERT INTO local_workouts (id, sourcePackage, startTimeMillis, endTimeMillis, durationSeconds, workoutType, age, weightKg, heightCm, isMale, restingHeartRate, estimatedMaxHeartRate, averageHeartRate, peakHeartRate, caloriesKcal, distanceMeters, totalSteps, averagePaceMinPerKm, bestPaceMinPerKm, averageCadence, averageStrideLengthMeters, elevationGainedMeters, averagePowerWatts, maxPowerWatts, hrvRmssd, hrvObservations, hrvObservationTimeMillis, sleepHours, sleepStartTimeMillis, sleepEndTimeMillis, deepSleepPct, remSleepPct, isHrvEstimated, isRestingHrEstimated, ambientTempCelsius, heatIndex, sensorQuality, heartRateSamples, paceSamples, stepSamples, estimatedVo2Max, cooperVo2Max, uthVo2Max, acsmVo2Max, friendVo2Max, banisterTrimp, edwardsTrimp, luciaTrimp, trimpScore, tsbScore, strainScore, estimatedRecoveryHours, heartRateRecovery, readinessScore, estimatedRpe, aerobicEfficiency, efficiencyFactor, intensityFactor, mechanicalLoad, locomotionStress, mechanicalDensity, heartRateDriftPercent, aerobicLoad, anaerobicLoad, trainingEffectLabel, hrZoneDistribution, paceZoneDistribution, estimatedCarbsGrams, estimatedFatGrams, metabolicEfficiency, confidenceScore, hasMissingHeartRateData, hasGpsDropouts, containsOutlierData, notes) VALUES ('keep-me', NULL, 1, 2, 1, 'RUNNING', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '[]', NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, NULL, NULL, 'UNKNOWN', '[]', '[]', '[]', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1, 0, 0, 0, NULL)")
+            db.execSQL("INSERT INTO local_workouts (id, startTimeMillis, endTimeMillis, durationSeconds, workoutType, hrvObservations, isHrvEstimated, isRestingHrEstimated, sensorQuality, heartRateSamples, paceSamples, stepSamples, confidenceScore, hasMissingHeartRateData, hasGpsDropouts, containsOutlierData) VALUES ('keep-me', 1, 2, 1, 'RUNNING', '[]', 0, 0, 'UNKNOWN', '[]', '[]', '[]', 1, 0, 0, 0)")
         }
-        helper.runMigrationsAndValidate(name, 12, true, *FitnessDatabase.ALL_MIGRATIONS).use { db ->
+        helper.runMigrationsAndValidate(name, 13, true, *FitnessDatabase.ALL_MIGRATIONS).use { db ->
             db.query("SELECT COUNT(*) FROM local_workouts WHERE id = 'keep-me'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)) }
             db.query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='profile_snapshots'").use { cursor -> cursor.moveToFirst(); assertEquals(1, cursor.getInt(0)) }
         }
     }
 
+    @Test fun upgradeFromVersion5PreservesExistingWorkoutRowsThroughFullMigrationChain() {
+        val name = "migration-5-13"
+        helper.createDatabase(name, 5).use { db ->
+            db.execSQL("INSERT INTO local_workouts (id, startTimeMillis, endTimeMillis, durationSeconds, workoutType, isHrvEstimated, isRestingHrEstimated, sensorQuality, heartRateSamples, paceSamples, stepSamples, confidenceScore, hasMissingHeartRateData, hasGpsDropouts, containsOutlierData) VALUES ('keep-v5', 1, 2, 1, 'RUNNING', 0, 0, 'UNKNOWN', '[]', '[]', '[]', 1, 0, 0, 0)")
+        }
+        helper.runMigrationsAndValidate(name, 13, true, *FitnessDatabase.ALL_MIGRATIONS).use { db ->
+            db.query("SELECT COUNT(*) FROM local_workouts WHERE id = 'keep-v5'").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(1, cursor.getInt(0))
+            }
+        }
+    }
+
     @Test fun upgradeFromVersion6PreservesCanonicalObservationRows() {
-        val name = "migration-6-12"
+        val name = "migration-6-13"
         helper.createDatabase(name, 6).use { db ->
             db.execSQL("INSERT INTO raw_observations (observationId, userKey, metricKey, valuePayload, unit, startTimeMillis, endTimeMillis, sourcePackage, sourceRecordId, sourceDevice, isEstimatedBySource, sourceQuality, importVersion) VALUES ('obs-keep', 'local-profile', 'HRV_RMSSD', '42.0', 'ms', 1000, NULL, 'provider', 'record-1', NULL, 0, 'HIGH', 1)")
         }
-        helper.runMigrationsAndValidate(name, 12, true, *FitnessDatabase.ALL_MIGRATIONS).use { db ->
+        helper.runMigrationsAndValidate(name, 13, true, *FitnessDatabase.ALL_MIGRATIONS).use { db ->
             db.query("SELECT sourceRecordId, provenance, modalityKey FROM raw_observations WHERE observationId = 'obs-keep'").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals("record-1", cursor.getString(0))
@@ -53,7 +79,7 @@ class FitnessDatabaseMigrationTest {
                 fitnessFatigueState = "{}", recoveryObservationState = "NONE", sourceCoverage = null,
                 algorithmVersion = "test", inputFingerprint = "test")
             database.fitnessAnalysisDao().saveDailyStates(listOf(base.copy(userKey = "a"), base.copy(userKey = "b")))
-            database.fitnessAnalysisDao().replaceSnapshot(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), userKey = "a")
+            database.fitnessAnalysisDao().replaceSnapshot(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), userKey = "a", asOfMillis = 1)
             assertEquals(0, database.fitnessAnalysisDao().dailyStates("a").size)
             assertEquals(1, database.fitnessAnalysisDao().dailyStates("b").size)
         } finally { database.close() }

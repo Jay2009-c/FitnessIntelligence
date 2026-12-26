@@ -356,7 +356,7 @@ private fun WorkloadChannelsCard(channels: Map<String, ChannelLoadSummary>, isDa
                 val value = item.atl7?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable"
                 Column {
                     Text(name.replace('_', ' '), fontWeight = FontWeight.SemiBold)
-                    Text("Daily load: ${item.dailyLoad?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable"} · ATL: $value")
+                    Text("Daily load: ${item.dailyLoad?.let { String.format(Locale.US, "%.1f %s", it, item.unit) } ?: "Unavailable"} · ATL: $value ${item.unit}")
                     Text("CTL 28: ${item.ctl28?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable"} · CTL 42: ${item.ctl42?.let { String.format(Locale.US, "%.1f", it) } ?: "Unavailable"} · ACWR: ${item.acwr?.let { String.format(Locale.US, "%.2f", it) } ?: "Unavailable"}", style = MaterialTheme.typography.bodySmall)
                     Text("${item.status.lowercase().replace('_', ' ')}${if (item.initializing) " · initializing" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

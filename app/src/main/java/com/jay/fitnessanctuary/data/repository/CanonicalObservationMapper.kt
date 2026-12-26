@@ -15,5 +15,9 @@ object CanonicalObservationMapper {
     }
 
     fun <T> deduplicateObservations(observations: List<PhysiologicalObservation<T>>): List<PhysiologicalObservation<T>> =
-        observations.distinctBy { it.observationId }.sortedBy { it.startTimeMillis }
+        observations.distinctBy { observation ->
+            observation.sourceRecordId?.let {
+                "${observation.userKey}:${observation.metric.name}:${observation.sourcePackage.orEmpty()}:$it"
+            } ?: observation.observationId
+        }.sortedWith(compareBy<PhysiologicalObservation<T>> { it.startTimeMillis }.thenBy { it.observationId })
 }

@@ -23,10 +23,10 @@ data class RawObservationEntity(
     val provenance: String = "UNKNOWN",
 )
 
-@Entity(tableName = "session_analysis")
+@Entity(tableName = "session_analysis", primaryKeys = ["userKey", "sessionId", "analysisTimestampMillis"])
 data class SessionAnalysisEntity(
-    @PrimaryKey val sessionId: String,
     val userKey: String = "local-profile",
+    val sessionId: String,
     val algorithmVersion: String,
     val featureSchemaVersion: String,
     val profileFingerprint: String,
@@ -54,9 +54,10 @@ data class MetricEstimateEntity(
     val uncertaintyPayload: String,
     val asOfTimestampMillis: Long,
     val inputFingerprint: String,
+    val snapshotAsOfTimestampMillis: Long = 0L,
 )
 
-@Entity(tableName = "daily_physiology_state", primaryKeys = ["dayKey", "timezoneId", "loadChannel", "modalityKey"])
+@Entity(tableName = "daily_physiology_state", primaryKeys = ["userKey", "dayKey", "timezoneId", "loadChannel", "modalityKey", "asOfTimestampMillis"])
 data class DailyStateEntity(
     val userKey: String = "local-profile",
     val dayKey: String,
