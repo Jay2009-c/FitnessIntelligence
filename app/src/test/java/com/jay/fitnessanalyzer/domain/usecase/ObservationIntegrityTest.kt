@@ -9,10 +9,29 @@ import com.jay.fitnessanalyzer.domain.physiology.load.DailyObservationStatus
 import com.jay.fitnessanalyzer.domain.physiology.load.LoadStateCalculator
 import com.jay.fitnessanalyzer.domain.physiology.load.StatusAwareDailyLoad
 import com.jay.fitnessanalyzer.domain.personalization.PersonalBaselineEstimator
+import com.jay.fitnessanalyzer.domain.model.metric.PersonalBaselineSnapshot
+import com.jay.fitnessanalyzer.domain.model.WorkoutSession
+import com.jay.fitnessanalyzer.domain.model.WorkoutType
+import com.jay.fitnessanalyzer.domain.quality.SyncPermissionPolicy
 import org.junit.Assert.*
 import org.junit.Test
 
 class ObservationIntegrityTest {
+    @Test fun physiologyUsesOnlyBaselineAvailableAtSessionCutoff() {
+        val session = WorkoutSession("s", startTimeMillis = 100, endTimeMillis = 200, durationSeconds = 100,
+            workoutType = WorkoutType.RUNNING, hrvRmssd = 50f, hrvObservationTimeMillis = 150)
+        val prior = PersonalBaselineSnapshot("HRV_RMSSD", "DAILY_AUTONOMIC", 40.0, 5.0, 8, 1, 90, 90, "v1")
+        val future = PersonalBaselineSnapshot("HRV_RMSSD", "DAILY_AUTONOMIC", 45.0, 5.0, 8, 1, 210, 220, "v1")
+        val withBoth = AnalyzeTrainingStateUseCase().analyze(listOf(session), 250, availableBaselines = listOf(prior, future))
+        val estimate = withBoth.sessionEstimates.getValue("s").single { it.methodId.startsWith("personal_hrv_mad_z") }
+        assertEquals(2.0, estimate.value!!, 0.0001)
+        assertTrue(estimate.evidence.any { it.name.contains(":90:") })
+    }
+    @Test fun missingPermissionOnlyBlocksItsOwnSource() {
+        assertEquals("PERMISSION_MISSING", SyncPermissionPolicy.statusFor("hrv", setOf("hrv")))
+        assertEquals("COMPLETE", SyncPermissionPolicy.statusFor("exercise", setOf("hrv")))
+        assertEquals("PARTIAL_PERMISSION", SyncPermissionPolicy.processingStatus(setOf("hrv"), true))
+    }
     @Test fun longHeartRateGapDoesNotBecomeCoverage() {
         val result = HeartRateFeatureCalculator.timeWeightedAverage(listOf(
             HeartRateSample(0, 100), HeartRateSample(10_000, 120), HeartRateSample(60_000, 130)

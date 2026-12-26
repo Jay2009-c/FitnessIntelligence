@@ -59,9 +59,17 @@ class FitnessAnalysisRepository(
     }
 
     suspend fun dailyStates(userKey: String = "local-profile"): List<DailyStateEntity> = dao.dailyStates(userKey)
+    fun observeDailyStates(userKey: String = "local-profile"): kotlinx.coroutines.flow.Flow<List<DailyStateEntity>> = dao.observeDailyStates(userKey)
 
     suspend fun loadBaselines(userKey: String, metricKey: String, modalityKey: String, asOfMillis: Long): List<PersonalBaselineEntity> =
         dao.baselinesFor(userKey, metricKey, modalityKey, asOfMillis)
+
+    suspend fun loadBaselineSnapshots(userKey: String, metricKey: String, modalityKey: String, asOfMillis: Long): List<com.jay.fitnessanalyzer.domain.model.metric.PersonalBaselineSnapshot> =
+        dao.baselinesFor(userKey, metricKey, modalityKey, asOfMillis).map { row ->
+            com.jay.fitnessanalyzer.domain.model.metric.PersonalBaselineSnapshot(row.metricKey, row.modalityKey,
+                row.baselineMean, row.baselineScale, row.sampleCount, row.firstObservationMillis, row.lastObservationMillis,
+                row.asOfTimestampMillis, row.parameterVersion)
+        }
 
     suspend fun loadProfileSnapshot(profileId: String, asOfMillis: Long): ProfileSnapshot? =
         dao.profileSnapshots(profileId, asOfMillis).firstOrNull()?.let { row ->

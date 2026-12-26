@@ -46,14 +46,17 @@ class DashboardViewModel(
         _isDarkMode.value = nextMode
     }
 
-    val viewState: StateFlow<DashboardState> = workoutDao.readLocalDatabaseStream().distinctUntilChanged().map { records ->
+    val viewState: StateFlow<DashboardState> = combine(
+        workoutDao.readLocalDatabaseStream().distinctUntilChanged(),
+        analysisRepository.observeDailyStates().distinctUntilChanged(),
+    ) { records, persistedStates -> records to persistedStates }.map { (records, persistedStates) ->
         val domainSessions = records.map { it.toDomain() }
-        val currentHash = domainSessions.hashCode()
+        val currentHash = 31 * domainSessions.hashCode() + persistedStates.hashCode()
         val trends = if (currentHash == cachedSessionsHash && cachedTrends != null) {
             cachedTrends!!
         } else {
             val analyzedList = calculateUseCase.execute(domainSessions)
-            val newTrends = analyzeTrendsUseCase.executeFromPersisted(analyzedList, analysisRepository.dailyStates())
+            val newTrends = analyzeTrendsUseCase.executeFromPersisted(analyzedList, persistedStates)
             cachedSessionsHash = currentHash
             cachedTrends = newTrends
             cachedAnalyzedSessions = analyzedList

@@ -4,6 +4,7 @@ import com.jay.fitnessanalyzer.domain.model.metric.MetricEstimate
 import com.jay.fitnessanalyzer.domain.physiology.load.DailyLoadState
 import com.jay.fitnessanalyzer.domain.physiology.load.LoadChannelKey
 import com.jay.fitnessanalyzer.domain.physiology.load.DailyChannelState
+import com.jay.fitnessanalyzer.domain.model.metric.PersonalBaselineSnapshot
 
 data class AnalysisSnapshot(
     val algorithmVersion: String,
@@ -14,4 +15,5 @@ data class AnalysisSnapshot(
     val dailyExternalLoad: Map<Long, Double>,
     val dailyLoadStates: List<DailyLoadState>,
     val channelStates: Map<LoadChannelKey, List<DailyChannelState>> = emptyMap(),
+    val baselinesUsed: List<PersonalBaselineSnapshot> = emptyList(),
 )

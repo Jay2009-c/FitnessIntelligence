@@ -1,23 +1,23 @@
 package com.jay.fitnessanalyzer.domain.physiology.hr
 
 import com.jay.fitnessanalyzer.domain.model.HeartRateSample
+import com.jay.fitnessanalyzer.domain.quality.HeartRateIntervalValidator
 
 data class HeartRateZoneResult(val zoneSeconds: List<Long>, val coveredSeconds: Long, val sessionSeconds: Long) {
     val coverageRatio: Double get() = if (sessionSeconds > 0) coveredSeconds.toDouble() / sessionSeconds else 0.0
 }
 
 object HeartRateZoneCalculator {
-    /** Uses explicit HR reserve boundaries and counts only observed intervals, capped at 15 s. */
-    fun calculate(samples: List<HeartRateSample>, restingHr: Double, maxHr: Double, startMillis: Long, endMillis: Long): HeartRateZoneResult? {
-        if (maxHr <= restingHr || endMillis <= startMillis) return null
+    const val METHOD_ID = "hrr_zones_v1"
+    /** Five HRR zones; duration comes only from shared accepted and workout-clipped intervals. */
+    fun calculate(samples: List<HeartRateSample>, restingHr: Double, maxHr: Double, startMillis: Long, endMillis: Long,
+                  minimumCoverage: Double = 0.5): HeartRateZoneResult? {
+        if (!restingHr.isFinite() || !maxHr.isFinite() || maxHr <= restingHr || endMillis <= startMillis || minimumCoverage !in 0.0..1.0) return null
         val zones = LongArray(5)
         var covered = 0L
-        samples.filter { it.bpm in 25..240 }.distinctBy { it.timestampMillis }.sortedBy { it.timestampMillis }
-            .zipWithNext().forEach { (a, b) ->
-                val gapMillis = b.timestampMillis - a.timestampMillis
-                if (gapMillis in 1..60_000L) {
-                    val seconds = minOf(gapMillis, 15_000L) / 1000L
-                    val intensity = (((a.bpm + b.bpm) / 2.0) - restingHr) / (maxHr - restingHr)
+        HeartRateIntervalValidator.validate(samples, startMillis, endMillis).forEach { interval ->
+                    val seconds = interval.durationMillis / 1000L
+                    val intensity = ((((interval.startBpm + interval.endBpm) / 2.0) - restingHr) / (maxHr - restingHr)).coerceIn(0.0, 1.0)
                     val index = when {
                         intensity < 0.56 -> 0
                         intensity < 0.68 -> 1
@@ -27,8 +27,9 @@ object HeartRateZoneCalculator {
                     }
                     zones[index] += seconds
                     covered += seconds
-                }
-            }
-        return HeartRateZoneResult(zones.toList(), covered, (endMillis - startMillis) / 1000L)
+        }
+        val sessionSeconds = (endMillis - startMillis) / 1000L
+        if (sessionSeconds <= 0 || covered.toDouble() / sessionSeconds < minimumCoverage) return null
+        return HeartRateZoneResult(zones.toList(), covered, sessionSeconds)
     }
 }

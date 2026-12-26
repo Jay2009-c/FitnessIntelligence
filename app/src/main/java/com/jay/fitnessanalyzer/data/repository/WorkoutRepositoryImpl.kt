@@ -21,6 +21,7 @@ import com.jay.fitnessanalyzer.domain.model.observation.*
 import com.jay.fitnessanalyzer.domain.repository.WorkoutRepository
 import com.jay.fitnessanalyzer.domain.usecase.CalculateAdvancedMetricsUseCase
 import com.jay.fitnessanalyzer.domain.usecase.AnalyzeTrainingStateUseCase
+import com.jay.fitnessanalyzer.domain.quality.SyncPermissionPolicy
 import com.jay.fitnessanalyzer.domain.usecase.TrainingDataUtils
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -120,8 +121,11 @@ class WorkoutRepositoryImpl(
             val reprocessedEntities = reprocessedDomain.map { it.toEntity() }
 
             workoutDao.insertWorkouts(reprocessedEntities)
+            val analysisAsOf = System.currentTimeMillis()
+            val priorBaselines = fitnessAnalysisRepository?.loadBaselineSnapshots("local-profile", "HRV_RMSSD", "DAILY_AUTONOMIC", analysisAsOf).orEmpty()
             val snapshot = analyzeTrainingStateUseCase.analyze(
-                reprocessedDomain, System.currentTimeMillis(), heartRateReference = fitnessAnalysisRepository?.latestEligible("local-profile", System.currentTimeMillis()), completeDays = completeSyncDays())
+                reprocessedDomain, analysisAsOf, heartRateReference = fitnessAnalysisRepository?.latestEligible("local-profile", analysisAsOf),
+                completeDays = completeSyncDays(), availableBaselines = priorBaselines)
             fitnessAnalysisRepository?.save(snapshot, reprocessedDomain)
             userPreferences.markReprocessed(currentVersion)
             fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
@@ -148,7 +152,7 @@ class WorkoutRepositoryImpl(
             .joinToString("") { "%02x".format(it) }
     }
 
-    override suspend fun runLocalHealthConnectSync() = supervisorScope {
+    override suspend fun runLocalHealthConnectSync() = supervisorScope<Unit> {
         val isReprocessNeeded = isReprocessRequired()
         try {
             val permissionSources = mapOf(
@@ -160,28 +164,10 @@ class WorkoutRepositoryImpl(
                 "heart_rate" to HealthPermission.getReadPermission(HeartRateRecord::class),
             )
             val missingPermissions = permissionSources.filterValues { it !in client.permissionController.getGrantedPermissions() }.keys
-            if (missingPermissions.isNotEmpty()) {
-                val failedAt = System.currentTimeMillis(); val zone = ZoneId.systemDefault()
-                val start = Instant.ofEpochMilli(failedAt).minus(requestedHistoryDays, ChronoUnit.DAYS)
-                val rows = buildList {
-                    var day = start.atZone(zone).toLocalDate(); val last = Instant.ofEpochMilli(failedAt).atZone(zone).toLocalDate()
-                    while (!day.isAfter(last)) {
-                        permissionSources.keys.forEach { source -> add(SyncCoverageEntity("local-profile", day.toString(), zone.id, source,
-                            if (source in missingPermissions) "PERMISSION_MISSING" else "UNKNOWN", start.toEpochMilli(), failedAt, null, null, 0, failedAt)) }
-                        day = day.plusDays(1)
-                    }
-                }
-                fitnessAnalysisDao?.saveSyncCoverage(rows)
-                fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
-                    algorithmVersion = CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION.toString(), profileFingerprint = "permission-missing",
-                    featureSchemaVersion = "1", modelRegistryVersion = "none", lastProcessedSourceTimestamp = null,
-                    lastSuccessfulProcessingTimestamp = null, processingStatus = "PERMISSION_MISSING"))
-                return@supervisorScope
-            }
             val exerciseRecords = mutableListOf<ExerciseSessionRecord>()
             var pageToken: String? = null
             val timeFilter = TimeRangeFilter.after(Instant.now().minus(requestedHistoryDays, ChronoUnit.DAYS))
-            do {
+            if ("exercise" !in missingPermissions) do {
                 val exerciseRequest = ReadRecordsRequest(
                     recordType = ExerciseSessionRecord::class,
                     timeRangeFilter = timeFilter,
@@ -195,7 +181,7 @@ class WorkoutRepositoryImpl(
             // Fetch sleep and HRV records over the same requested history window.
             val allSleepRecords = mutableListOf<SleepSessionRecord>()
             var sleepToken: String? = null
-            do {
+            if ("sleep" !in missingPermissions) do {
                 val sleepRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = SleepSessionRecord::class,
@@ -209,7 +195,7 @@ class WorkoutRepositoryImpl(
 
             val allHrvRecords = mutableListOf<HeartRateVariabilityRmssdRecord>()
             var hrvToken: String? = null
-            do {
+            if ("hrv" !in missingPermissions) do {
                 val hrvRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = HeartRateVariabilityRmssdRecord::class,
@@ -223,7 +209,7 @@ class WorkoutRepositoryImpl(
 
             val allRhrRecords = mutableListOf<RestingHeartRateRecord>()
             var rhrToken: String? = null
-            do {
+            if ("resting_hr" !in missingPermissions) do {
                 val rhrRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = RestingHeartRateRecord::class,
@@ -237,7 +223,7 @@ class WorkoutRepositoryImpl(
 
             val allStepsRecords = mutableListOf<StepsRecord>()
             var bgStepsToken: String? = null
-            do {
+            if ("steps" !in missingPermissions) do {
                 val stepsRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = StepsRecord::class,
@@ -251,7 +237,7 @@ class WorkoutRepositoryImpl(
 
             val allDailyHrRecords = mutableListOf<HeartRateRecord>()
             var bgHrToken: String? = null
-            do {
+            if ("heart_rate" !in missingPermissions) do {
                 val hrRes = client.readRecords(
                     ReadRecordsRequest(
                         recordType = HeartRateRecord::class,
@@ -288,6 +274,11 @@ class WorkoutRepositoryImpl(
                     add(CanonicalObservationMapper.map(ObservationMetric.TIME_IN_BED, java.time.Duration.between(r.startTime, r.endTime).toMillis() / 3_600_000.0, "h", r.startTime.toEpochMilli(), "local-profile", r.metadata.dataOrigin.packageName, "${r.metadata.id}:interval", "NIGHTLY_SLEEP", MeasurementProvenance.DIRECT_HEALTH_CONNECT, endTimeMillis = r.endTime.toEpochMilli()))
                 }
                 allStepsRecords.forEach { r -> add(CanonicalObservationMapper.map(ObservationMetric.STEPS, r.count.toDouble(), "count", r.startTime.toEpochMilli(), "local-profile", r.metadata.dataOrigin.packageName, r.metadata.id, "DAILY_ACTIVITY", MeasurementProvenance.DIRECT_HEALTH_CONNECT, endTimeMillis = r.endTime.toEpochMilli())) }
+                allDailyHrRecords.forEach { r -> r.samples.forEach { sample ->
+                    add(CanonicalObservationMapper.map(ObservationMetric.HEART_RATE, sample.beatsPerMinute.toDouble(), "bpm",
+                        sample.time.toEpochMilli(), "local-profile", r.metadata.dataOrigin.packageName,
+                        "${r.metadata.id}:${sample.time.toEpochMilli()}", "DAILY_ACTIVITY", MeasurementProvenance.DIRECT_HEALTH_CONNECT))
+                } }
             }.let(CanonicalObservationMapper::deduplicateObservations)
             fitnessAnalysisRepository?.saveCanonicalObservations(canonical)
             val zone = ZoneId.systemDefault()
@@ -310,7 +301,8 @@ class WorkoutRepositoryImpl(
                     val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                     sourceRecords.forEach { (source, intervals) ->
                         val inDay = intervals.filter { it.first < end && it.second >= start }
-                        add(SyncCoverageEntity("local-profile", date.toString(), zone.id, source, "COMPLETE",
+                        add(SyncCoverageEntity("local-profile", date.toString(), zone.id, source,
+                            SyncPermissionPolicy.statusFor(source, missingPermissions),
                             syncStart.toEpochMilli(), syncEnd.toEpochMilli(), inDay.minOfOrNull { it.first },
                             inDay.maxOfOrNull { it.second }, inDay.size, syncEnd.toEpochMilli()))
                     }
@@ -318,13 +310,6 @@ class WorkoutRepositoryImpl(
                 }
             }
             fitnessAnalysisDao?.saveSyncCoverage(coverageRows)
-
-            if (exerciseRecords.isEmpty() && allSleepRecords.isEmpty() && allHrvRecords.isEmpty() && allRhrRecords.isEmpty() && allStepsRecords.isEmpty() && allDailyHrRecords.isEmpty()) {
-                if (isReprocessNeeded) {
-                    reprocessAndSaveAllWorkouts(force = true)
-                }
-                return@supervisorScope
-            }
 
             val targetExerciseRecords = if (isReprocessNeeded) {
                 exerciseRecords
@@ -698,171 +683,7 @@ class WorkoutRepositoryImpl(
                 entities.addAll(chunkEntities)
             }
 
-            // Sync Rest-Day Sleep & Autonomic Data for local calendar days without recorded workouts
-            val exerciseDays = exerciseRecords.map {
-                TrainingDataUtils.toLocalEpochDay(it.startTime.toEpochMilli())
-            }.toSet()
-
-            val sleepByDay = allSleepRecords.groupBy {
-                TrainingDataUtils.toLocalEpochDay(it.endTime.toEpochMilli())
-            }
-            val todayLocalEpoch = TrainingDataUtils.toLocalEpochDay(System.currentTimeMillis())
-
-            for ((dayEpoch, daySleeps) in sleepByDay) {
-                if (dayEpoch !in exerciseDays) {
-                    val restId = "REST_$dayEpoch"
-                    // Re-sync today and yesterday on every resync so 1-min daily HR and steps
-                    // accumulated throughout the rest day update the stored rest-day entry.
-                    val shouldRefreshRecentRestDay = dayEpoch >= todayLocalEpoch - 1L
-                    if (restId !in entitiesMap.keys || shouldRefreshRecentRestDay || isReprocessNeeded) {
-                        val primarySleep = daySleeps.maxByOrNull { Duration.between(it.startTime, it.endTime).toMinutes() }
-                        if (primarySleep != null) {
-                            val totalSleepMin = Duration.between(primarySleep.startTime, primarySleep.endTime).toMinutes().coerceAtLeast(0)
-                            val sleepHrs = (totalSleepMin / 60f).takeIf { it > 0f }
-
-                            val deepSleepPct = if (totalSleepMin > 0) {
-                                val deepSleepMin = primarySleep.stages
-                                    .filter { it.stage == SleepSessionRecord.STAGE_TYPE_DEEP }
-                                    .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
-                                (deepSleepMin.toFloat() / totalSleepMin).coerceIn(0f, 1f)
-                            } else null
-
-                            val remSleepPct = if (totalSleepMin > 0) {
-                                val remSleepMin = primarySleep.stages
-                                    .filter { it.stage == SleepSessionRecord.STAGE_TYPE_REM }
-                                    .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
-                                (remSleepMin.toFloat() / totalSleepMin).coerceIn(0f, 1f)
-                            } else null
-
-                            // Find HRV recorded within the sleep period
-                            val dayHrv = allHrvRecords.filter {
-                                !it.time.isBefore(primarySleep.startTime.minus(2, ChronoUnit.HOURS)) &&
-                                !it.time.isAfter(primarySleep.endTime.plus(2, ChronoUnit.HOURS))
-                            }.map { it.heartRateVariabilityMillis }.average().takeIf { !it.isNaN() }?.toFloat()
-
-                            val dayRhrRecord = allRhrRecords.filter {
-                                !it.time.isBefore(primarySleep.startTime.minus(12, ChronoUnit.HOURS)) &&
-                                !it.time.isAfter(primarySleep.endTime.plus(12, ChronoUnit.HOURS))
-                            }.maxByOrNull { it.time }
-
-                            val restRhr = dayRhrRecord?.beatsPerMinute?.toInt()
-                            val isRhrEstimated = false
-
-                            // Anchor rest-day window to the local calendar day of dayEpoch
-                            val restDayStartMs = TrainingDataUtils.localDayStartMillis(dayEpoch)
-                            val restDayEndMs = TrainingDataUtils.localDayStartMillis(dayEpoch + 1L)
-                            val restDayStart = Instant.ofEpochMilli(restDayStartMs)
-                            val restDayEnd = Instant.ofEpochMilli(restDayEndMs)
-                            val workoutWindows = exerciseRecords.map { Pair(it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
-                            val isDuringWorkout = { ts: Long -> workoutWindows.any { (wStart, wEnd) -> ts in wStart..wEnd } }
-
-                            val bgStepRecords = allStepsRecords.filter {
-                                !it.startTime.isBefore(restDayStart) && it.endTime.isBefore(restDayEnd) && !isDuringWorkout(it.startTime.toEpochMilli())
-                            }
-                            val bgSteps = bgStepRecords.sumOf { it.count }.toInt().takeIf { it > 0 }
-                            val bgStepSamples = bgStepRecords.map { StepSample(it.startTime.toEpochMilli(), it.count.toInt()) }
-
-                            val bgDist: Float? = null
-
-                            // Daily (non-workout) HR stays 1-min sampled without workout filtering or time-weighting
-                            val bgHrSamples = allDailyHrRecords.filter {
-                                !it.endTime.isBefore(restDayStart) && !it.startTime.isAfter(restDayEnd)
-                            }.flatMap { record ->
-                                record.samples.filter {
-                                    val ts = it.time.toEpochMilli()
-                                    ts in restDayStartMs until restDayEndMs && !isDuringWorkout(ts)
-                                }.map { HeartRateSample(it.time.toEpochMilli(), it.beatsPerMinute.toInt()) }
-                            }
-
-                            val bgAvgHr = bgHrSamples.map { it.bpm }.average().takeIf { !it.isNaN() }?.toFloat()
-                            val bgPeakHr = bgHrSamples.maxOfOrNull { it.bpm }
-
-                            entities.add(
-                                WorkoutSessionEntity(
-                                    id = restId,
-                                    sourcePackage = primarySleep.metadata.dataOrigin.packageName,
-                                    startTimeMillis = primarySleep.startTime.toEpochMilli(),
-                                    endTimeMillis = primarySleep.endTime.toEpochMilli(),
-                                    durationSeconds = 0,
-                                    workoutType = WorkoutType.OTHER,
-                                    age = age,
-                                    weightKg = profileWeight,
-                                    heightCm = profileHeight,
-                                    isMale = profileIsMale,
-                                    restingHeartRate = restRhr,
-                                    estimatedMaxHeartRate = null,
-                                    averageHeartRate = bgAvgHr,
-                                    peakHeartRate = bgPeakHr,
-                                    caloriesKcal = null,
-                                    distanceMeters = bgDist,
-                                    totalSteps = bgSteps,
-                                    averagePaceMinPerKm = null,
-                                    bestPaceMinPerKm = null,
-                                    averageCadence = null,
-                                    averageStrideLengthMeters = null,
-                                    elevationGainedMeters = null,
-                                    averagePowerWatts = null,
-                                    maxPowerWatts = null,
-                                    hrvRmssd = dayHrv,
-                                    hrvObservations = allHrvRecords.filter {
-                                        !it.time.isBefore(primarySleep.startTime.minus(2, ChronoUnit.HOURS)) &&
-                                        !it.time.isAfter(primarySleep.endTime.plus(2, ChronoUnit.HOURS))
-                                    }.map { HrvObservation(it.time.toEpochMilli(), it.heartRateVariabilityMillis.toFloat(), it.metadata.id) },
-                                    hrvObservationTimeMillis = allHrvRecords.filter {
-                                        !it.time.isBefore(primarySleep.startTime.minus(2, ChronoUnit.HOURS)) &&
-                                        !it.time.isAfter(primarySleep.endTime.plus(2, ChronoUnit.HOURS))
-                                    }.map { it.time.toEpochMilli() }.takeIf { it.isNotEmpty() }?.average()?.toLong(),
-                                    sleepHours = sleepHrs,
-                                    sleepStartTimeMillis = primarySleep.startTime.toEpochMilli(),
-                                    sleepEndTimeMillis = primarySleep.endTime.toEpochMilli(),
-                                    deepSleepPct = deepSleepPct,
-                                    remSleepPct = remSleepPct,
-                                    isHrvEstimated = false,
-                                    isRestingHrEstimated = isRhrEstimated,
-                                    ambientTempCelsius = null,
-                                    heatIndex = null,
-                                    sensorQuality = SensorQuality.UNKNOWN,
-                                    heartRateSamples = bgHrSamples,
-                                    paceSamples = emptyList(),
-                                    stepSamples = bgStepSamples,
-                                    estimatedVo2Max = null,
-                                    cooperVo2Max = null,
-                                    uthVo2Max = null,
-                                    acsmVo2Max = null,
-                                    friendVo2Max = null,
-                                    banisterTrimp = null,
-                                    edwardsTrimp = null,
-                                    luciaTrimp = null,
-                                    trimpScore = null,
-                                    tsbScore = null,
-                                    strainScore = null,
-                                    estimatedRecoveryHours = null,
-                                    heartRateRecovery = null,
-                                    readinessScore = null,
-                                    estimatedRpe = null,
-                                    aerobicEfficiency = null,
-                                    efficiencyFactor = null,
-                                    intensityFactor = null,
-                                    mechanicalLoad = null,
-                                    locomotionStress = null,
-                                    mechanicalDensity = null,
-                                    heartRateDriftPercent = 0f,
-                                    aerobicLoad = 0f,
-                                    anaerobicLoad = 0f,
-                                    trainingEffectLabel = "Rest Day",
-                                    hrZoneDistribution = null,
-                                    paceZoneDistribution = null,
-                                    confidenceScore = 0.0f,
-                                    hasMissingHeartRateData = bgHrSamples.isEmpty(),
-                                    hasGpsDropouts = false,
-                                    containsOutlierData = false,
-                                    notes = "Rest Day (Sleep Synced)"
-                                )
-                            )
-                        }
-                    }
-                }
-            }
+            // Daily observations are persisted independently; no synthetic rest-day workouts are created.
 
             entities.forEach { entitiesMap[it.id] = it }
 
@@ -872,19 +693,21 @@ class WorkoutRepositoryImpl(
             if (entitiesToProcess.isNotEmpty()) {
                 val analyzed = calculateUseCase.execute(entitiesToProcess.map { it.toDomain() }).map { it.toEntity() }
                 workoutDao.insertWorkouts(analyzed)
-                val sourceSessions = workoutDao.getAllWorkouts().map { it.toDomain() }
-                val snapshot = analyzeTrainingStateUseCase.analyze(
-                    sourceSessions, System.currentTimeMillis(), heartRateReference = fitnessAnalysisRepository?.latestEligible("local-profile", System.currentTimeMillis()), completeDays = completeSyncDays())
-                fitnessAnalysisRepository?.save(snapshot, sourceSessions)
                 userPreferences.markReprocessed(CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION)
-                fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
-                    algorithmVersion = CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION.toString(),
-                    profileFingerprint = profileFingerprint(workoutDao.getAllWorkouts()),
-                    featureSchemaVersion = "1", modelRegistryVersion = "none",
-                    lastProcessedSourceTimestamp = sourceSessions.maxOfOrNull { it.endTimeMillis },
-                    lastSuccessfulProcessingTimestamp = System.currentTimeMillis(), processingStatus = "COMPLETED",
-                ))
             }
+            val sourceSessions = workoutDao.getAllWorkouts().map { it.toDomain() }
+            val analysisAsOf = System.currentTimeMillis()
+            val priorBaselines = fitnessAnalysisRepository?.loadBaselineSnapshots("local-profile", "HRV_RMSSD", "DAILY_AUTONOMIC", analysisAsOf).orEmpty()
+            val snapshot = analyzeTrainingStateUseCase.analyze(sourceSessions, analysisAsOf,
+                heartRateReference = fitnessAnalysisRepository?.latestEligible("local-profile", analysisAsOf),
+                completeDays = completeSyncDays(), availableBaselines = priorBaselines)
+            fitnessAnalysisRepository?.save(snapshot, sourceSessions)
+            fitnessAnalysisDao?.saveProcessingState(ProcessingStateEntity(
+                algorithmVersion = CalculateAdvancedMetricsUseCase.ALGORITHM_VERSION.toString(),
+                profileFingerprint = profileFingerprint(workoutDao.getAllWorkouts()), featureSchemaVersion = "1", modelRegistryVersion = "none",
+                lastProcessedSourceTimestamp = sourceSessions.maxOfOrNull { it.endTimeMillis },
+                lastSuccessfulProcessingTimestamp = if (missingPermissions.isEmpty()) analysisAsOf else null,
+                processingStatus = SyncPermissionPolicy.processingStatus(missingPermissions, entitiesToProcess.isNotEmpty())))
         } catch (e: Exception) {
             Log.e("Sync", "Sync error", e)
             val failedAt = System.currentTimeMillis()

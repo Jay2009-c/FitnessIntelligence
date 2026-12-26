@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FitnessAnalysisDao {
@@ -58,6 +59,9 @@ interface FitnessAnalysisDao {
 
     @Query("SELECT * FROM daily_physiology_state WHERE userKey = :userKey ORDER BY dayKey")
     suspend fun dailyStates(userKey: String): List<DailyStateEntity>
+
+    @Query("SELECT * FROM daily_physiology_state WHERE userKey = :userKey ORDER BY dayKey")
+    fun observeDailyStates(userKey: String): Flow<List<DailyStateEntity>>
 
     @Query("SELECT * FROM processing_state WHERE id = 1")
     suspend fun processingState(): ProcessingStateEntity?

@@ -12,8 +12,11 @@ import com.jay.fitnessanalyzer.domain.model.state.AnalysisSnapshot
 import com.jay.fitnessanalyzer.domain.physiology.load.LoadStateCalculator
 import com.jay.fitnessanalyzer.domain.physiology.load.*
 import com.jay.fitnessanalyzer.domain.model.HeartRateReference
+import com.jay.fitnessanalyzer.domain.model.metric.PersonalBaselineSnapshot
 import com.jay.fitnessanalyzer.domain.time.AnalysisTimePolicy
 import com.jay.fitnessanalyzer.domain.physiology.hr.HeartRateFeatureCalculator
+import com.jay.fitnessanalyzer.domain.physiology.hr.HeartRateZoneCalculator
+import com.jay.fitnessanalyzer.domain.physiology.load.EdwardsTrimpCalculator
 import com.jay.fitnessanalyzer.domain.quality.ObservationCoverage
 import java.security.MessageDigest
 
@@ -25,7 +28,8 @@ class AnalyzeTrainingStateUseCase {
 
     fun analyze(sourceSessions: List<WorkoutSession>, asOfTimestampMillis: Long, heartRateReference: HeartRateReference? = null,
                 timePolicy: AnalysisTimePolicy = AnalysisTimePolicy(java.time.ZoneId.systemDefault().id),
-                completeDays: Set<Long> = emptySet()): AnalysisSnapshot {
+                completeDays: Set<Long> = emptySet(),
+                availableBaselines: List<PersonalBaselineSnapshot> = emptyList()): AnalysisSnapshot {
         val sessions = sourceSessions.asSequence()
             .filter { it.startTimeMillis <= asOfTimestampMillis && it.endTimeMillis <= asOfTimestampMillis }
             .sortedWith(compareBy<WorkoutSession> { it.startTimeMillis }.thenBy { it.sessionId })
@@ -55,6 +59,14 @@ class AnalyzeTrainingStateUseCase {
                 val key = LoadChannelKey(LoadChannel.BANISTER_TRIMP, session.workoutType.name)
                 byChannel.getOrPut(key) { sortedMapOf() }[day] = (byChannel[key]?.get(day) ?: 0.0) + trimp
             }
+            eligibleReference?.let { ref ->
+                HeartRateZoneCalculator.calculate(session.heartRateSamples, ref.restingHrBpm!!, ref.maxHrBpm!!,
+                    session.startTimeMillis, session.endTimeMillis)?.let { zones ->
+                    val load = EdwardsTrimpCalculator.calculate(zones)
+                    val key = LoadChannelKey(LoadChannel.EDWARDS_TRIMP, session.workoutType.name)
+                    byChannel.getOrPut(key) { sortedMapOf() }[day] = (byChannel[key]?.get(day) ?: 0.0) + load
+                }
+            }
             SessionRpeLoadCalculator.calculate(session.durationSeconds / 60.0, session.sessionRpeCr10?.toDouble())?.let { load ->
                 val key = LoadChannelKey(LoadChannel.SESSION_RPE, session.workoutType.name)
                 byChannel.getOrPut(key) { sortedMapOf() }[day] = (byChannel[key]?.get(day) ?: 0.0) + load
@@ -65,7 +77,8 @@ class AnalyzeTrainingStateUseCase {
                 val key = LoadChannelKey(channel, session.workoutType.name)
                 byChannel.getOrPut(key) { sortedMapOf() }[day] = (byChannel[key]?.get(day) ?: 0.0) + it / 1000.0
             }
-            estimates[session.sessionId] = listOf(
+            val hrvEstimate = hrvDeviationEstimate(session, availableBaselines)
+            estimates[session.sessionId] = listOfNotNull(
                 estimate(session, "average_heart_rate", hr, "bpm", if (weightedHr != null) "time_weighted_average_hr" else "source_hr_summary", hr != null,
                     maxOf(coverage.validSampleCount, if (sourceAverageHr != null) 1 else 0), "NO_VALID_HEART_RATE",
                     if (weightedHr != null) coverage else coverage.copy(coveredDurationMillis = 0L, coverageRatio = 0.0)),
@@ -73,6 +86,7 @@ class AnalyzeTrainingStateUseCase {
                     session.heartRateSamples.size, "NO_PROVENANCE_FOR_REQUIRED_HR_PARAMETERS"),
                 estimate(session, "observed_distance", distanceKm,
                     "km", "source_distance", distanceKm != null, 1, "NO_OBSERVED_DISTANCE"),
+                hrvEstimate,
             )
         }
         val fingerprint = fingerprint(sessions)
@@ -91,7 +105,26 @@ class AnalyzeTrainingStateUseCase {
             LoadStateCalculator.calculateStatusAware(mapped, "")
         }
         return AnalysisSnapshot(ALGORITHM_VERSION, asOfTimestampMillis, fingerprint, estimates,
-            state.associate { it.day to it.dailyLoad }, dailyExternal, state, channelStates)
+            state.associate { it.day to it.dailyLoad }, dailyExternal, state, channelStates,
+            availableBaselines.filter { it.asOfTimestampMillis <= asOfTimestampMillis })
+    }
+
+    private fun hrvDeviationEstimate(session: WorkoutSession, baselines: List<PersonalBaselineSnapshot>): MetricEstimate<Double>? {
+        val raw = session.hrvObservations.filter { it.timestampMillis <= session.endTimeMillis && it.rmssdMillis.isFinite() && it.rmssdMillis > 0 }
+            .maxByOrNull { it.timestampMillis }?.rmssdMillis?.toDouble()
+            ?: session.hrvRmssd?.toDouble()?.takeIf { it.isFinite() && it > 0 && (session.hrvObservationTimeMillis ?: Long.MAX_VALUE) <= session.endTimeMillis }
+            ?: return null
+        val baseline = baselines.asSequence().filter { it.metricKey == "HRV_RMSSD" && it.modalityKey == "DAILY_AUTONOMIC" &&
+            it.asOfTimestampMillis <= session.endTimeMillis && it.lastObservationMillis != null && it.lastObservationMillis <= session.endTimeMillis &&
+            it.sampleCount >= 3 && it.robustLocation != null && it.robustScale != null && it.robustScale > 0 }
+            .maxByOrNull { it.asOfTimestampMillis } ?: return null
+        val z = (raw - baseline.robustLocation!!) / baseline.robustScale!!
+        val estimate = estimate(session, "hrv_personal_mad_z", z, "z", "personal_hrv_mad_z_v1:${baseline.parameterVersion}", true,
+            baseline.sampleCount, "NO_ELIGIBLE_HRV_BASELINE")
+        val derivedFingerprint = fingerprint(listOf(session)) + ":baseline:${baseline.asOfTimestampMillis}:${baseline.parameterVersion}"
+        return estimate.copy(inputFingerprint = derivedFingerprint, evidence = estimate.evidence + MetricEvidence(
+            "baseline:${baseline.metricKey}:${baseline.modalityKey}:${baseline.asOfTimestampMillis}:${baseline.parameterVersion}",
+            EvidenceLevel.PERSONAL_LONGITUDINAL))
     }
 
     private fun estimate(session: WorkoutSession, key: String, value: Double?, unit: String, method: String,
